@@ -1,0 +1,218 @@
+#include <SDL.h>
+#include <math.h>
+#include <stdbool.h>
+#include "render.h"
+#include <stdint.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+#ifdef _WIN32
+#ifndef SDL_HINT_WINDOWS_TIMER_RESOLUTION
+#define SDL_HINT_WINDOWS_TIMER_RESOLUTION "SDL_WINDOWS_TIMER_RESOLUTION"
+#endif
+#endif
+
+int main(int argc, char *argv[]) {
+    (void)argc;
+    (void)argv;
+
+    const uint8_t play_margin = 16;
+    const uint16_t play_width = 448;          // playfield width
+    const uint16_t play_height_target = 800;  // overall window height target
+    const uint16_t panel_width = 300;         // scoreboard width (adjust independently)
+
+    const int window_height = play_height_target;
+    const int play_x = play_margin;
+    const int play_y = play_margin;
+    const int play_height = window_height - 2 * play_margin;
+    const int window_width = play_margin + play_width + play_margin + panel_width;
+    const char *window_title = "Break Out";
+
+#ifdef _WIN32
+    // Improve SDL_Delay/WaitEvent resolution on Windows to reduce frame pacing jitter.
+    SDL_SetHint(SDL_HINT_WINDOWS_TIMER_RESOLUTION, "1");
+#endif
+
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        SDL_Log("Failed to initialize SDL: %s", SDL_GetError());
+        return 1;
+    }
+
+    // Ask the renderer to sync to the display refresh; we will also fall back to a manual cap.
+    SDL_SetHint(SDL_HINT_RENDER_VSYNC, "1");
+
+    SDL_Window *window = SDL_CreateWindow(
+        window_title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+        window_width, window_height, SDL_WINDOW_SHOWN);
+    if (!window) {
+        SDL_Log("Failed to create window: %s", SDL_GetError());
+        SDL_Quit();
+        return 1;
+    }
+
+    Uint32 renderer_flags = SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC;
+    SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, renderer_flags);
+    if (!renderer) {
+        renderer_flags = SDL_RENDERER_ACCELERATED;
+        renderer = SDL_CreateRenderer(window, -1, renderer_flags);
+    }
+    if (!renderer) {
+        SDL_Log("Failed to create renderer: %s", SDL_GetError());
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+
+    bool vsync_enabled = false;
+    bool vsync_supported = false; // whether the driver lets us change vsync at runtime
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    if (SDL_RenderSetVSync(renderer, 1) == 0) {
+        vsync_enabled = true;
+        vsync_supported = true;
+    }
+#endif
+    if (!vsync_enabled) {
+        SDL_RendererInfo info;
+        if (SDL_GetRendererInfo(renderer, &info) == 0 && (info.flags & SDL_RENDERER_PRESENTVSYNC)) {
+            vsync_enabled = true;
+            vsync_supported = true;
+        }
+    }
+
+    float target_frame_seconds = 1.0f / 60.0f;
+    int display_index = SDL_GetWindowDisplayIndex(window);
+    SDL_DisplayMode display_mode;
+    if (display_index >= 0 && SDL_GetCurrentDisplayMode(display_index, &display_mode) == 0 &&
+        display_mode.refresh_rate > 0) {
+        target_frame_seconds = 1.0f / (float)display_mode.refresh_rate;
+    }
+
+    const float paddle_w = 120.0f;
+    const float paddle_h = 16.0f;
+    const float paddle_speed = 512.0f;
+    float paddle_x = play_x + (play_width - paddle_w) / 2.0f;
+    float paddle_y = play_y + play_height - paddle_h - 12.0f;
+
+    const float ball_radius = 6.0f;
+    Ball ball = {
+        .x = paddle_x + paddle_w * 0.5f,
+        .y = paddle_y - ball_radius,
+        .radius = ball_radius,
+        .speed = 512.0f,
+        .angle_rad = (float)(M_PI / 4.0), // 45 degrees
+        .color = {255, 80, 64, 255},
+    };
+
+    const int brick_cols = 14;
+    const int brick_rows = 8;
+    const int brick_cell_w = play_width / brick_cols;
+    const int brick_cell_h = 12;
+    const int brick_top = play_y + 32;
+
+    BrickGrid bricks = {0};
+    bricks.cols = brick_cols;
+    bricks.rows = brick_rows;
+    bricks.cell_w = brick_cell_w;
+    bricks.cell_h = brick_cell_h;
+    bricks.top = brick_top;
+
+    SDL_Color yellow = {255, 220, 70, 255};
+    SDL_Color green = {120, 210, 120, 255};
+    SDL_Color orange = {255, 170, 92, 255};
+    SDL_Color red = {230, 80, 80, 255};
+
+    for (int row = 0; row < brick_rows; ++row) {
+        SDL_Color row_color = yellow;
+        if (row >= 2 && row < 4) {
+            row_color = green;
+        } else if (row >= 4 && row < 6) {
+            row_color = orange;
+        } else if (row >= 6) {
+            row_color = red;
+        }
+        bricks.row_colors[row] = row_color;
+        for (int col = 0; col < brick_cols; ++col) {
+            bricks.bricks[row][col] = true;
+        }
+    }
+
+    RenderState render_state = {
+        .window = window,
+        .renderer = renderer,
+        .ball = ball,
+        .window_title = window_title,
+        .window_width = window_width,
+        .window_height = window_height,
+        .play_margin = play_margin,
+        .play_x = play_x,
+        .play_y = play_y,
+        .play_width = play_width,
+        .play_height = play_height,
+        .panel_width = panel_width,
+        .score = 69420,
+        .lives = 3,
+        .target_frame_seconds = target_frame_seconds,
+        .vsync_supported = vsync_supported,
+        .vsync_enabled = vsync_enabled,
+        .paddle_w = paddle_w,
+        .paddle_h = paddle_h,
+        .paddle_speed = paddle_speed,
+        .bricks = bricks,
+    };
+    render_state.paddle_x = paddle_x;
+    render_state.paddle_y = paddle_y;
+
+    SDL_Thread *thread = start_render_thread(&render_state);
+    if (!thread) {
+        SDL_Log("Failed to create render thread: %s", SDL_GetError());
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+
+    bool running = true;
+    SDL_Event event;
+    while (running && SDL_AtomicGet(&render_state.running)) {
+        if (SDL_WaitEventTimeout(&event, 1)) {
+            do {
+                if (event.type == SDL_QUIT) {
+                    running = false;
+                    SDL_AtomicSet(&render_state.running, 0);
+                }
+                if (event.type == SDL_KEYDOWN) {
+                    if (event.key.keysym.sym == SDLK_ESCAPE) {
+                        running = false;
+                        SDL_AtomicSet(&render_state.running, 0);
+                    }
+                    if (event.key.keysym.sym == SDLK_a || event.key.keysym.sym == SDLK_LEFT) {
+                        SDL_AtomicSet(&render_state.move_left, 1);
+                    }
+                    if (event.key.keysym.sym == SDLK_d || event.key.keysym.sym == SDLK_RIGHT) {
+                        SDL_AtomicSet(&render_state.move_right, 1);
+                    }
+                    if (event.key.keysym.sym == SDLK_F3) {
+                        int current = SDL_AtomicGet(&render_state.show_overlay);
+                        SDL_AtomicSet(&render_state.show_overlay, current ? 0 : 1);
+                    }
+                } else if (event.type == SDL_KEYUP) {
+                    if (event.key.keysym.sym == SDLK_a || event.key.keysym.sym == SDLK_LEFT) {
+                        SDL_AtomicSet(&render_state.move_left, 0);
+                    }
+                    if (event.key.keysym.sym == SDLK_d || event.key.keysym.sym == SDLK_RIGHT) {
+                        SDL_AtomicSet(&render_state.move_right, 0);
+                    }
+                }
+            } while (SDL_PollEvent(&event));
+        }
+    }
+
+    SDL_WaitThread(thread, NULL);
+
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}

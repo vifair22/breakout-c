@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(break-out C)
+
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+find_package(SDL2 CONFIG REQUIRED)
+
+add_executable(break-out
+    src/main.c
+    src/render.c
+    src/draw.c
+    src/perf.c
+)
+
+target_link_libraries(break-out PRIVATE SDL2::SDL2 SDL2::SDL2main)
+
+if (WIN32)
+    target_link_libraries(break-out PRIVATE psapi)
+endif()

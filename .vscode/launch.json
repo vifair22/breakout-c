@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug break-out (cppvsdbg)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}\\build\\Debug\\break-out.exe",
+      "cwd": "${workspaceFolder}",
+      "environment": [
+        {
+          "name": "PATH",
+          "value": "C:\\Users\\vifair\\vcpkg\\installed\\x64-windows\\bin;${env:PATH}"
+        }
+      ],
+      "preLaunchTask": "build break-out (cmake preset)",
+      "console": "integratedTerminal",
+      "stopAtEntry": false
+    }
+  ]
+}

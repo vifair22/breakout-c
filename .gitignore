@@ -1,0 +1,16 @@
+.DS_Store
+/build/
+/out/
+CMakeFiles/
+CMakeCache.txt
+Testing/
+*.pdb
+*.ilk
+*.user
+*.obj
+*.log
+*.exe
+*.vcxproj*
+*.sln
+CMakeUserPresets.json
+/.vs/
