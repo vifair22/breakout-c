@@ -2,7 +2,6 @@
 #include <math.h>
 #include <stdbool.h>
 #include "render.h"
-#include <stdint.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -18,10 +17,10 @@ int main(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
 
-    const uint8_t play_margin = 16;
-    const uint16_t play_width = 448;          // playfield width
-    const uint16_t play_height_target = 800;  // overall window height target
-    const uint16_t panel_width = 300;         // scoreboard width (adjust independently)
+    const int play_margin = 16;
+    const int play_width = 448;          // playfield width
+    const int play_height_target = 800;  // overall window height target
+    const int panel_width = 300;         // scoreboard width (adjust independently)
 
     const int window_height = play_height_target;
     const int play_x = play_margin;
