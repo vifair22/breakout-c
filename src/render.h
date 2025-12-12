@@ -23,6 +23,12 @@ typedef struct BrickGrid {
     SDL_Color row_colors[8];
 } BrickGrid;
 
+typedef enum GamePhase {
+    GAME_MENU = 0,
+    GAME_PLAYING,
+    GAME_OVER,
+} GamePhase;
+
 typedef struct RenderState {
     SDL_Window *window;
     SDL_Renderer *renderer;
@@ -50,6 +56,12 @@ typedef struct RenderState {
     SDL_atomic_t move_right;
     SDL_atomic_t running;
     SDL_atomic_t show_overlay;
+    SDL_atomic_t game_phase;
+    SDL_atomic_t menu_selection;
+    float menu_ball_speed;
+    float menu_paddle_w;
+    float default_ball_speed;
+    float default_paddle_w;
     BrickGrid bricks;
 } RenderState;
 

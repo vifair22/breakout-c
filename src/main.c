@@ -13,6 +13,34 @@
 #endif
 #endif
 
+static void fill_bricks(BrickGrid *bricks) {
+    for (int row = 0; row < bricks->rows; ++row) {
+        for (int col = 0; col < bricks->cols; ++col) {
+            bricks->bricks[row][col] = true;
+        }
+    }
+}
+
+static void reset_ball_and_paddle(RenderState *state) {
+    state->paddle_x = state->play_x + (state->play_width - state->paddle_w) / 2.0f;
+    state->paddle_y = state->play_y + state->play_height - state->paddle_h - 12.0f;
+    state->ball.x = state->paddle_x + state->paddle_w * 0.5f;
+    state->ball.y = state->paddle_y - state->ball.radius - 1.0f;
+    state->ball.angle_rad = (float)(M_PI / 4.0);
+}
+
+static void start_new_game(RenderState *state, int starting_lives) {
+    state->paddle_w = state->menu_paddle_w;
+    state->ball.speed = state->menu_ball_speed;
+    state->score = 0;
+    state->lives = starting_lives;
+    fill_bricks(&state->bricks);
+    reset_ball_and_paddle(state);
+    SDL_AtomicSet(&state->move_left, 0);
+    SDL_AtomicSet(&state->move_right, 0);
+    SDL_AtomicSet(&state->game_phase, GAME_PLAYING);
+}
+
 int main(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
@@ -88,18 +116,26 @@ int main(int argc, char *argv[]) {
         target_frame_seconds = 1.0f / (float)display_mode.refresh_rate;
     }
 
-    const float paddle_w = 120.0f;
+    const int starting_lives = 3;
+
+    const float default_paddle_w = 120.0f;
     const float paddle_h = 16.0f;
     const float paddle_speed = 512.0f;
-    float paddle_x = play_x + (play_width - paddle_w) / 2.0f;
-    float paddle_y = play_y + play_height - paddle_h - 12.0f;
+    const float min_paddle_w = 80.0f;
+    const float max_paddle_w = 200.0f;
+    const float paddle_step = 8.0f;
 
     const float ball_radius = 6.0f;
+    const float default_ball_speed = 512.0f;
+    const float min_ball_speed = 300.0f;
+    const float max_ball_speed = 900.0f;
+    const float ball_step = 32.0f;
+
     Ball ball = {
-        .x = paddle_x + paddle_w * 0.5f,
-        .y = paddle_y - ball_radius,
+        .x = 0.0f,
+        .y = 0.0f,
         .radius = ball_radius,
-        .speed = 512.0f,
+        .speed = default_ball_speed,
         .angle_rad = (float)(M_PI / 4.0), // 45 degrees
         .color = {255, 80, 64, 255},
     };
@@ -150,18 +186,21 @@ int main(int argc, char *argv[]) {
         .play_width = play_width,
         .play_height = play_height,
         .panel_width = panel_width,
-        .score = 69420,
-        .lives = 3,
+        .score = 0,
+        .lives = starting_lives,
         .target_frame_seconds = target_frame_seconds,
         .vsync_supported = vsync_supported,
         .vsync_enabled = vsync_enabled,
-        .paddle_w = paddle_w,
+        .paddle_w = default_paddle_w,
         .paddle_h = paddle_h,
         .paddle_speed = paddle_speed,
+        .menu_ball_speed = default_ball_speed,
+        .menu_paddle_w = default_paddle_w,
+        .default_ball_speed = default_ball_speed,
+        .default_paddle_w = default_paddle_w,
         .bricks = bricks,
     };
-    render_state.paddle_x = paddle_x;
-    render_state.paddle_y = paddle_y;
+    reset_ball_and_paddle(&render_state);
 
     SDL_Thread *thread = start_render_thread(&render_state);
     if (!thread) {
@@ -177,31 +216,73 @@ int main(int argc, char *argv[]) {
     while (running && SDL_AtomicGet(&render_state.running)) {
         if (SDL_WaitEventTimeout(&event, 1)) {
             do {
+                GamePhase phase = (GamePhase)SDL_AtomicGet(&render_state.game_phase);
                 if (event.type == SDL_QUIT) {
                     running = false;
                     SDL_AtomicSet(&render_state.running, 0);
-                }
-                if (event.type == SDL_KEYDOWN) {
-                    if (event.key.keysym.sym == SDLK_ESCAPE) {
+                } else if (event.type == SDL_KEYDOWN) {
+                    SDL_Keycode key = event.key.keysym.sym;
+                    if (key == SDLK_ESCAPE) {
                         running = false;
                         SDL_AtomicSet(&render_state.running, 0);
                     }
-                    if (event.key.keysym.sym == SDLK_a || event.key.keysym.sym == SDLK_LEFT) {
-                        SDL_AtomicSet(&render_state.move_left, 1);
-                    }
-                    if (event.key.keysym.sym == SDLK_d || event.key.keysym.sym == SDLK_RIGHT) {
-                        SDL_AtomicSet(&render_state.move_right, 1);
-                    }
-                    if (event.key.keysym.sym == SDLK_F3) {
+                    if (key == SDLK_F3) {
                         int current = SDL_AtomicGet(&render_state.show_overlay);
                         SDL_AtomicSet(&render_state.show_overlay, current ? 0 : 1);
                     }
-                } else if (event.type == SDL_KEYUP) {
-                    if (event.key.keysym.sym == SDLK_a || event.key.keysym.sym == SDLK_LEFT) {
-                        SDL_AtomicSet(&render_state.move_left, 0);
+
+                    if (phase == GAME_MENU) {
+                        int selection = SDL_AtomicGet(&render_state.menu_selection);
+                        if (key == SDLK_UP) {
+                            if (selection > 0) selection--;
+                        } else if (key == SDLK_DOWN) {
+                            if (selection < 2) selection++;
+                        } else if (key == SDLK_LEFT || key == SDLK_a) {
+                            if (selection == 0) {
+                                render_state.menu_ball_speed -= ball_step;
+                                if (render_state.menu_ball_speed < min_ball_speed) render_state.menu_ball_speed = min_ball_speed;
+                            } else if (selection == 1) {
+                                render_state.menu_paddle_w -= paddle_step;
+                                if (render_state.menu_paddle_w < min_paddle_w) render_state.menu_paddle_w = min_paddle_w;
+                            }
+                        } else if (key == SDLK_RIGHT || key == SDLK_d) {
+                            if (selection == 0) {
+                                render_state.menu_ball_speed += ball_step;
+                                if (render_state.menu_ball_speed > max_ball_speed) render_state.menu_ball_speed = max_ball_speed;
+                            } else if (selection == 1) {
+                                render_state.menu_paddle_w += paddle_step;
+                                if (render_state.menu_paddle_w > max_paddle_w) render_state.menu_paddle_w = max_paddle_w;
+                            }
+                        } else if (key == SDLK_RETURN || key == SDLK_SPACE) {
+                            selection = 2;
+                            SDL_AtomicSet(&render_state.menu_selection, selection);
+                            start_new_game(&render_state, starting_lives);
+                            continue;
+                        }
+                        SDL_AtomicSet(&render_state.menu_selection, selection);
+                    } else if (phase == GAME_PLAYING) {
+                        if (key == SDLK_a || key == SDLK_LEFT) {
+                            SDL_AtomicSet(&render_state.move_left, 1);
+                        }
+                        if (key == SDLK_d || key == SDLK_RIGHT) {
+                            SDL_AtomicSet(&render_state.move_right, 1);
+                        }
+                    } else if (phase == GAME_OVER) {
+                        if (key == SDLK_RETURN || key == SDLK_SPACE) {
+                            SDL_AtomicSet(&render_state.game_phase, GAME_MENU);
+                            SDL_AtomicSet(&render_state.move_left, 0);
+                            SDL_AtomicSet(&render_state.move_right, 0);
+                        }
                     }
-                    if (event.key.keysym.sym == SDLK_d || event.key.keysym.sym == SDLK_RIGHT) {
-                        SDL_AtomicSet(&render_state.move_right, 0);
+                } else if (event.type == SDL_KEYUP) {
+                    SDL_Keycode key = event.key.keysym.sym;
+                    if (phase == GAME_PLAYING) {
+                        if (key == SDLK_a || key == SDLK_LEFT) {
+                            SDL_AtomicSet(&render_state.move_left, 0);
+                        }
+                        if (key == SDLK_d || key == SDLK_RIGHT) {
+                            SDL_AtomicSet(&render_state.move_right, 0);
+                        }
                     }
                 }
             } while (SDL_PollEvent(&event));
