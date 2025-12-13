@@ -140,6 +140,8 @@ static int render_thread(void *userdata) {
             draw_game_over_ui(state);
         } else if (phase == GAME_CONGRATS) {
             draw_congrats_ui(state);
+        } else if (phase == GAME_PAUSED) {
+            draw_pause_ui(state);
         }
 
         SDL_RenderPresent(state->renderer);
@@ -232,6 +234,7 @@ SDL_Thread *start_render_thread(RenderState *state) {
     SDL_AtomicSet(&state->move_left, 0);
     SDL_AtomicSet(&state->move_right, 0);
     SDL_AtomicSet(&state->game_phase, GAME_MENU);
-    SDL_AtomicSet(&state->menu_selection, 0);
+    SDL_AtomicSet(&state->menu_selection, 1);
+    SDL_AtomicSet(&state->pause_selection, 0);
     return SDL_CreateThread(render_thread, "render_thread", state);
 }

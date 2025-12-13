@@ -29,6 +29,7 @@ typedef enum GamePhase {
     GAME_PLAYING,
     GAME_OVER,
     GAME_CONGRATS,
+    GAME_PAUSED,
 } GamePhase;
 
 typedef struct RenderState {
@@ -78,6 +79,7 @@ typedef struct RenderState {
     HighScore local_highscores[HIGH_SCORE_COUNT];
     HighScore remote_highscores[HIGH_SCORE_COUNT];
     int remote_highscore_count;
+    SDL_atomic_t pause_selection; // 0=resume,1=quit
     BrickGrid bricks;
 } RenderState;
 

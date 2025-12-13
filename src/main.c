@@ -220,9 +220,9 @@ int main(int argc, char *argv[]) {
         .remote_highscore_count = 0,
     };
     render_state.initials_pos = 0;
-    render_state.initials_input[0] = 'A';
-    render_state.initials_input[1] = 'A';
-    render_state.initials_input[2] = 'A';
+    render_state.initials_input[0] = '?';
+    render_state.initials_input[1] = '?';
+    render_state.initials_input[2] = '?';
     render_state.initials_input[3] = '\0';
     highscores_set_defaults(render_state.local_highscores, default_initials);
     highscores_set_defaults(render_state.remote_highscores, default_initials);
@@ -260,8 +260,33 @@ int main(int argc, char *argv[]) {
     } else if (event.type == SDL_KEYDOWN) {
         SDL_Keycode key = event.key.keysym.sym;
         if (key == SDLK_ESCAPE) {
-            running = false;
-            SDL_AtomicSet(&render_state.running, 0);
+            if (phase == GAME_PLAYING) {
+                SDL_AtomicSet(&render_state.game_phase, GAME_PAUSED);
+                SDL_AtomicSet(&render_state.move_left, 0);
+                SDL_AtomicSet(&render_state.move_right, 0);
+                SDL_AtomicSet(&render_state.pause_selection, 0);
+                continue;
+            } else if (phase == GAME_PAUSED) {
+                SDL_AtomicSet(&render_state.game_phase, GAME_PLAYING);
+                continue;
+            } else if (phase == GAME_OVER) {
+                SDL_AtomicSet(&render_state.game_phase, GAME_MENU);
+                SDL_AtomicSet(&render_state.move_left, 0);
+                SDL_AtomicSet(&render_state.move_right, 0);
+                SDL_AtomicSet(&render_state.menu_selection, 1);
+                render_state.pending_score = 0;
+                render_state.initials_pos = 0;
+                render_state.initials_input[0] = '?';
+                render_state.initials_input[1] = '?';
+                render_state.initials_input[2] = '?';
+                render_state.initials_input[3] = '\0';
+                continue;
+            } else if (phase == GAME_CONGRATS) {
+                continue;
+            } else {
+                running = false;
+                SDL_AtomicSet(&render_state.running, 0);
+            }
         }
                     if (key == SDLK_F3) {
                         int current = SDL_AtomicGet(&render_state.show_overlay);
@@ -312,6 +337,24 @@ int main(int argc, char *argv[]) {
                         if (key == SDLK_d || key == SDLK_RIGHT) {
                             SDL_AtomicSet(&render_state.move_right, 1);
                         }
+                    } else if (phase == GAME_PAUSED) {
+                        int selection = SDL_AtomicGet(&render_state.pause_selection);
+                        if (key == SDLK_UP || key == SDLK_w) {
+                            selection = 0;
+                        } else if (key == SDLK_DOWN || key == SDLK_s) {
+                            selection = 1;
+                        } else if (key == SDLK_RETURN || key == SDLK_SPACE) {
+                            if (selection == 0) {
+                                SDL_AtomicSet(&render_state.game_phase, GAME_PLAYING);
+                            } else {
+                                SDL_AtomicSet(&render_state.game_phase, GAME_MENU);
+                                SDL_AtomicSet(&render_state.move_left, 0);
+                                SDL_AtomicSet(&render_state.move_right, 0);
+                                SDL_AtomicSet(&render_state.menu_selection, 1);
+                                render_state.pending_score = 0;
+                            }
+                        }
+                        SDL_AtomicSet(&render_state.pause_selection, selection);
                     } else if (phase == GAME_OVER) {
                         if ((key >= SDLK_a && key <= SDLK_z) || (key >= SDLK_0 && key <= SDLK_9)) {
                             if (render_state.initials_pos < 3) {
@@ -323,7 +366,7 @@ int main(int argc, char *argv[]) {
                         } else if (key == SDLK_BACKSPACE) {
                             if (render_state.initials_pos > 0) {
                                 render_state.initials_pos--;
-                                render_state.initials_input[render_state.initials_pos] = 'A';
+                                render_state.initials_input[render_state.initials_pos] = '?';
                             }
                         } else if (key == SDLK_RETURN || key == SDLK_SPACE) {
                             int final_score = (render_state.pending_score > 0) ? render_state.pending_score : render_state.score;
@@ -338,6 +381,7 @@ int main(int argc, char *argv[]) {
                                                 render_state.remote_highscore_count);
                             render_state.pending_score = 0;
                             SDL_AtomicSet(&render_state.game_phase, GAME_MENU);
+                            SDL_AtomicSet(&render_state.menu_selection, 1);
                             SDL_AtomicSet(&render_state.move_left, 0);
                             SDL_AtomicSet(&render_state.move_right, 0);
                         }

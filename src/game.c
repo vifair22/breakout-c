@@ -225,9 +225,9 @@ void game_tick(RenderState *state, double dt) {
             if (state->lives <= 0) {
                 state->pending_score = state->score;
                 state->initials_pos = 0;
-                state->initials_input[0] = 'A';
-                state->initials_input[1] = 'A';
-                state->initials_input[2] = 'A';
+                state->initials_input[0] = '?';
+                state->initials_input[1] = '?';
+                state->initials_input[2] = '?';
                 state->initials_input[3] = '\0';
                 SDL_AtomicSet(&state->game_phase, GAME_OVER);
                 SDL_AtomicSet(&state->move_left, 0);
