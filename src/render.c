@@ -3,6 +3,7 @@
 #include "perf.h"
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -34,7 +35,7 @@ static void draw_menu_ui(RenderState *state) {
     int menu_w = state->play_width - 120;
     if (menu_w < 260) menu_w = state->play_width - 60;
     if (menu_w < 240) menu_w = state->play_width - 20;
-    int menu_h = 280;
+    int menu_h = 210;
     int menu_x = state->play_x + (state->play_width - menu_w) / 2;
     int menu_y = state->play_y + (state->play_height - menu_h) / 2 - 24;
 
@@ -54,7 +55,7 @@ static void draw_menu_ui(RenderState *state) {
     int selection = SDL_AtomicGet(&state->menu_selection);
     int option_w = menu_w - 48;
     int option_x = menu_x + 24;
-    int option_y = menu_y + 102;
+    int option_y = menu_y + 90;
     int option_h = 44;
 
     SDL_Color option_bg = {38, 42, 56, 255};
@@ -62,26 +63,17 @@ static void draw_menu_ui(RenderState *state) {
     SDL_Color option_fg = {210, 220, 235, 255};
 
     char buffer[64];
+    static const char *diff_names[] = {"EASY", "MEDIUM", "HARD"};
 
-    // Ball speed option.
+    // Difficulty option (paddle width preset).
     SDL_SetRenderDrawColor(r,
                            (selection == 0 ? option_bg_active.r : option_bg.r),
                            (selection == 0 ? option_bg_active.g : option_bg.g),
                            (selection == 0 ? option_bg_active.b : option_bg.b),
                            (selection == 0 ? option_bg_active.a : option_bg.a));
     draw_filled_rect(r, option_x, option_y, option_w, option_h);
-    snprintf(buffer, sizeof(buffer), "BALL SPEED: %d", (int)lroundf(state->menu_ball_speed));
-    draw_text(r, option_x + 14, option_y + 12, 2, option_fg, buffer);
-
-    // Paddle width option.
-    option_y += option_h + 12;
-    SDL_SetRenderDrawColor(r,
-                           (selection == 1 ? option_bg_active.r : option_bg.r),
-                           (selection == 1 ? option_bg_active.g : option_bg.g),
-                           (selection == 1 ? option_bg_active.b : option_bg.b),
-                           (selection == 1 ? option_bg_active.a : option_bg.a));
-    draw_filled_rect(r, option_x, option_y, option_w, option_h);
-    snprintf(buffer, sizeof(buffer), "PADDLE WIDTH: %d", (int)lroundf(state->menu_paddle_w));
+    int diff = state->menu_difficulty;
+    snprintf(buffer, sizeof(buffer), "DIFFICULTY: %s", diff_names[diff]);
     draw_text(r, option_x + 14, option_y + 12, 2, option_fg, buffer);
 
     // Start button.
@@ -89,15 +81,16 @@ static void draw_menu_ui(RenderState *state) {
     SDL_Color start_bg = {82, 120, 90, 255};
     SDL_Color start_bg_active = {96, 150, 110, 255};
     SDL_SetRenderDrawColor(r,
-                           (selection == 2 ? start_bg_active.r : start_bg.r),
-                           (selection == 2 ? start_bg_active.g : start_bg.g),
-                           (selection == 2 ? start_bg_active.b : start_bg.b),
-                           (selection == 2 ? start_bg_active.a : start_bg.a));
+                           (selection == 1 ? start_bg_active.r : start_bg.r),
+                           (selection == 1 ? start_bg_active.g : start_bg.g),
+                           (selection == 1 ? start_bg_active.b : start_bg.b),
+                           (selection == 1 ? start_bg_active.a : start_bg.a));
     draw_filled_rect(r, option_x, option_y, option_w, option_h);
     draw_text(r, option_x + 14, option_y + 12, 2, title, "START");
 
     SDL_Color hint = {180, 190, 205, 255};
-    draw_text(r, menu_x + 7, menu_y + menu_h + 22, 2, hint, "ARROWS TO ADJUST   ENTER TO START");
+    int hint_x = menu_x + (menu_w - 395) / 2;
+    draw_text(r, hint_x, menu_y + menu_h + 22, 2, hint, "ARROWS TO ADJUST   ENTER TO START");
 }
 
 static void draw_game_over_ui(RenderState *state) {
@@ -122,12 +115,115 @@ static void draw_game_over_ui(RenderState *state) {
     SDL_Color title = {230, 120, 120, 255};
     draw_text(r, box_x + 28, box_y + 26, 3, title, "GAME OVER");
     SDL_Color info = {210, 230, 255, 255};
-    draw_text(r, box_x + 28, box_y + 92, 2, info, "TRY AGAIN");
+    char score_buf[64];
+    snprintf(score_buf, sizeof(score_buf), "SCORE: %d", state->score);
+    draw_text(r, box_x + 28, box_y + 74, 2, info, score_buf);
+
+    char initials_buf[16] = {'\0'};
+    for (int i = 0; i < 3; ++i) {
+        initials_buf[i] = (i < state->initials_pos) ? state->initials_input[i] : '_';
+    }
+    initials_buf[3] = '\0';
+    draw_text(r, box_x + 28, box_y + 108, 2, info, "ENTER INITIALS:");
+    draw_text(r, box_x + 280, box_y + 108, 2, info, initials_buf);
 
     SDL_Color btn_bg = {70, 96, 140, 255};
     SDL_SetRenderDrawColor(r, btn_bg.r, btn_bg.g, btn_bg.b, btn_bg.a);
     draw_filled_rect(r, box_x + 24, box_y + box_h - 70, box_w - 48, 40);
-    draw_text(r, box_x + 40, box_y + box_h - 60, 2, info, "PRESS ENTER");
+    draw_text(r, box_x + 40, box_y + box_h - 60, 2, info, "ENTER TO SUBMIT");
+}
+
+static void draw_congrats_ui(RenderState *state) {
+    SDL_Renderer *r = state->renderer;
+    SDL_SetRenderDrawColor(r, 10, 16, 18, 200);
+    draw_filled_rect(r, state->play_x, state->play_y, state->play_width, state->play_height);
+
+    int box_w = state->play_width - 120;
+    if (box_w < 300) box_w = state->play_width - 60;
+    int box_h = 180;
+    int box_x = state->play_x + (state->play_width - box_w) / 2;
+    int box_y = state->play_y + (state->play_height - box_h) / 2;
+
+    SDL_Color bg = {30, 58, 64, 240};
+    SDL_Color border = {60, 140, 150, 255};
+    SDL_Color title = {200, 245, 255, 255};
+    SDL_Color info = {180, 220, 225, 255};
+
+    SDL_SetRenderDrawColor(r, bg.r, bg.g, bg.b, bg.a);
+    draw_filled_rect(r, box_x, box_y, box_w, box_h);
+    SDL_Rect border_rect = {box_x, box_y, box_w, box_h};
+    SDL_SetRenderDrawColor(r, border.r, border.g, border.b, border.a);
+    SDL_RenderDrawRect(r, &border_rect);
+
+    draw_text(r, box_x + 28, box_y + 30, 3, title, "LEVEL CLEARED!");
+    char buf[64];
+    snprintf(buf, sizeof(buf), "Next: Level %d", state->level + 1);
+    draw_text(r, box_x + 28, box_y + 84, 2, info, buf);
+    draw_text(r, box_x + 28, box_y + 116, 2, info, "Get ready...");
+}
+
+static char difficulty_letter(int diff) {
+    switch (diff) {
+        case 0: return 'E';
+        case 2: return 'H';
+        default: return 'M';
+    }
+}
+
+static bool any_bricks_remaining(const BrickGrid *bricks) {
+    for (int row = 0; row < bricks->rows; ++row) {
+        for (int col = 0; col < bricks->cols; ++col) {
+            if (bricks->bricks[row][col]) return true;
+        }
+    }
+    return false;
+}
+
+static void reset_ball_on_paddle(RenderState *state) {
+    state->paddle_x = (float)state->play_x + ((float)state->play_width - state->paddle_w) * 0.5f;
+    state->ball.x = state->paddle_x + state->paddle_w * 0.5f;
+    state->ball.y = state->paddle_y - state->ball.radius - 1.0f;
+    state->ball.angle_rad = normalize_angle((float)(M_PI / 4.0));
+}
+
+static void rebuild_bricks(BrickGrid *bricks) {
+    for (int row = 0; row < bricks->rows; ++row) {
+        for (int col = 0; col < bricks->cols; ++col) {
+            bricks->bricks[row][col] = true;
+        }
+    }
+}
+
+void insert_high_score(RenderState *state, int score, const char *initials) {
+    HighScore entry = {0};
+    strncpy(entry.initials, initials, sizeof(entry.initials) - 1);
+    entry.initials[sizeof(entry.initials) - 1] = '\0';
+    entry.score = score;
+    entry.difficulty = difficulty_letter(state->current_difficulty);
+
+    for (int i = 0; i < 5; ++i) {
+        if (score > state->highscores[i].score) {
+            for (int j = 4; j > i; --j) {
+                state->highscores[j] = state->highscores[j - 1];
+            }
+            state->highscores[i] = entry;
+            return;
+        }
+    }
+}
+
+static void start_next_level(RenderState *state) {
+    state->level += 1;
+    state->lives += 1;
+    if (state->lives > 8) state->lives = 8;
+    state->ball.speed *= 1.1f; // modest speed bump per level
+    rebuild_bricks(&state->bricks);
+    reset_ball_on_paddle(state);
+    state->ball_respawn_timer = state->ball_respawn_delay;
+    state->congrats_timer = 0.0f;
+    SDL_AtomicSet(&state->move_left, 0);
+    SDL_AtomicSet(&state->move_right, 0);
+    SDL_AtomicSet(&state->game_phase, GAME_PLAYING);
 }
 static int render_thread(void *userdata) {
     RenderState *state = (RenderState *)userdata;
@@ -157,111 +253,167 @@ static int render_thread(void *userdata) {
         if (dt > 0.05) {
             dt = 0.05; // clamp to avoid giant steps when paused in debugger
         }
+        if (state->congrats_timer > 0.0f) {
+            state->congrats_timer -= (float)dt;
+            if (state->congrats_timer < 0.0f) state->congrats_timer = 0.0f;
+        }
+        if (state->ball_respawn_timer > 0.0f) {
+            state->ball_respawn_timer -= (float)dt;
+            if (state->ball_respawn_timer < 0.0f) state->ball_respawn_timer = 0.0f;
+        }
 
         GamePhase phase = (GamePhase)SDL_AtomicGet(&state->game_phase);
+        if (phase == GAME_CONGRATS && state->congrats_timer <= 0.0f) {
+            start_next_level(state);
+            phase = (GamePhase)SDL_AtomicGet(&state->game_phase);
+        }
 
         if (phase == GAME_PLAYING) {
             // Paddle input from main thread.
             float move_dir = 0.0f;
-            if (SDL_AtomicGet(&state->move_left)) move_dir -= 1.0f;
-            if (SDL_AtomicGet(&state->move_right)) move_dir += 1.0f;
+            if (state->ball_respawn_timer <= 0.0f) {
+                if (SDL_AtomicGet(&state->move_left)) move_dir -= 1.0f;
+                if (SDL_AtomicGet(&state->move_right)) move_dir += 1.0f;
+            }
             state->paddle_x += move_dir * state->paddle_speed * (float)dt;
             float paddle_min_x = (float)state->play_x;
             float paddle_max_x = (float)(state->play_x + state->play_width) - state->paddle_w;
             if (state->paddle_x < paddle_min_x) state->paddle_x = paddle_min_x;
             if (state->paddle_x > paddle_max_x) state->paddle_x = paddle_max_x;
 
-            // Compute velocity components from angle and speed.
-            float vx = cosf(state->ball.angle_rad) * state->ball.speed;
-            float vy = sinf(state->ball.angle_rad) * state->ball.speed;
-
-            state->ball.x += vx * (float)dt;
-            state->ball.y += vy * (float)dt;
-
             float min_x = (float)state->play_x + state->ball.radius;
             float max_x = (float)(state->play_x + state->play_width) - state->ball.radius;
             float min_y = (float)state->play_y + state->ball.radius;
             float max_y = (float)(state->play_y + state->play_height) - state->ball.radius;
 
-            // Brick collisions.
             BrickGrid *bricks = &state->bricks;
-            bool brick_hit = false;
-            for (int row = 0; row < bricks->rows && !brick_hit; ++row) {
-                for (int col = 0; col < bricks->cols; ++col) {
-                    if (!bricks->bricks[row][col]) continue;
-                    float rx = (float)state->play_x + col * bricks->cell_w;
-                    float ry = (float)bricks->top + row * bricks->cell_h;
-                    float dx = 0.0f, dy = 0.0f;
-                    if (circle_rect_intersect(&state->ball, rx, ry, (float)bricks->cell_w, (float)bricks->cell_h, &dx, &dy)) {
-                        bricks->bricks[row][col] = false;
-                        state->score += 10;
-                        float abs_dx = fabsf(dx);
-                        float abs_dy = fabsf(dy);
-                        if (abs_dx > abs_dy) {
-                            float penetration = state->ball.radius - abs_dx;
-                            state->ball.x += (dx > 0.0f ? 1.0f : -1.0f) * penetration;
-                            state->ball.angle_rad = M_PI - state->ball.angle_rad;
-                        } else {
-                            float penetration = state->ball.radius - abs_dy;
-                            state->ball.y += (dy > 0.0f ? 1.0f : -1.0f) * penetration;
-                            state->ball.angle_rad = -state->ball.angle_rad;
+
+            if (state->ball_respawn_timer > 0.0f) {
+                // Keep the ball stuck to the paddle while respawning.
+                state->ball.x = state->paddle_x + state->paddle_w * 0.5f;
+                state->ball.y = state->paddle_y - state->ball.radius - 1.0f;
+            } else {
+                // Break long movements into substeps to avoid tunneling through bricks at high speeds.
+                float vx_full = cosf(state->ball.angle_rad) * state->ball.speed;
+                float vy_full = sinf(state->ball.angle_rad) * state->ball.speed;
+                float move_len = hypotf(vx_full * (float)dt, vy_full * (float)dt);
+                float step_limit = fminf(state->ball.radius, (float)bricks->cell_h * 0.5f);
+                if (step_limit < 1.0f) step_limit = state->ball.radius;
+                int steps = (int)ceilf(move_len / step_limit);
+                if (steps < 1) steps = 1;
+                float sub_dt = (float)dt / (float)steps;
+
+                bool level_cleared = false;
+                for (int step = 0; step < steps; ++step) {
+                    float vx = cosf(state->ball.angle_rad) * state->ball.speed;
+                    float vy = sinf(state->ball.angle_rad) * state->ball.speed;
+                    state->ball.x += vx * sub_dt;
+                    state->ball.y += vy * sub_dt;
+
+                    // Brick collisions.
+                    bool brick_hit = false;
+                    for (int row = 0; row < bricks->rows && !brick_hit; ++row) {
+                        for (int col = 0; col < bricks->cols; ++col) {
+                            if (!bricks->bricks[row][col]) continue;
+                            float rx = (float)state->play_x + col * bricks->cell_w;
+                            float ry = (float)bricks->top + row * bricks->cell_h;
+                            float dx = 0.0f, dy = 0.0f;
+                            if (circle_rect_intersect(&state->ball, rx, ry, (float)bricks->cell_w, (float)bricks->cell_h, &dx, &dy)) {
+                                bricks->bricks[row][col] = false;
+                                state->score += 10;
+                                float abs_dx = fabsf(dx);
+                                float abs_dy = fabsf(dy);
+                                if (abs_dx > abs_dy) {
+                                    float penetration = state->ball.radius - abs_dx;
+                                    state->ball.x += (dx > 0.0f ? 1.0f : -1.0f) * penetration;
+                                    state->ball.angle_rad = M_PI - state->ball.angle_rad;
+                                } else {
+                                    float penetration = state->ball.radius - abs_dy;
+                                    state->ball.y += (dy > 0.0f ? 1.0f : -1.0f) * penetration;
+                                    state->ball.angle_rad = -state->ball.angle_rad;
+                                }
+                                state->ball.angle_rad = normalize_angle(state->ball.angle_rad);
+                                brick_hit = true;
+                                if (!any_bricks_remaining(bricks)) {
+                                    level_cleared = true;
+                                }
+                                break;
+                            }
                         }
-                        state->ball.angle_rad = normalize_angle(state->ball.angle_rad);
-                        brick_hit = true;
+                    }
+
+                    if (level_cleared) {
+                        reset_ball_on_paddle(state);
+                        state->ball_respawn_timer = state->ball_respawn_delay;
+                        state->congrats_timer = 3.0f;
+                        SDL_AtomicSet(&state->move_left, 0);
+                        SDL_AtomicSet(&state->move_right, 0);
+                        SDL_AtomicSet(&state->game_phase, GAME_CONGRATS);
                         break;
                     }
-                }
-            }
 
-            // Paddle bounce (only when moving downward).
-            if (vy > 0.0f) {
-                float paddle_left = state->paddle_x;
-                float paddle_right = state->paddle_x + state->paddle_w;
-                float paddle_top = state->paddle_y;
-                float paddle_bottom = state->paddle_y + state->paddle_h;
+                    // Paddle bounce (only when moving downward).
+                    vx = cosf(state->ball.angle_rad) * state->ball.speed;
+                    vy = sinf(state->ball.angle_rad) * state->ball.speed;
+                    if (vy > 0.0f) {
+                        float paddle_left = state->paddle_x;
+                        float paddle_right = state->paddle_x + state->paddle_w;
+                        float paddle_top = state->paddle_y;
+                        float paddle_bottom = state->paddle_y + state->paddle_h;
 
-                float nearest_x = fmaxf(paddle_left, fminf(state->ball.x, paddle_right));
-                float nearest_y = fmaxf(paddle_top, fminf(state->ball.y, paddle_bottom));
-                float dx = state->ball.x - nearest_x;
-                float dy = state->ball.y - nearest_y;
-                float dist_sq = dx * dx + dy * dy;
-                if (dist_sq <= state->ball.radius * state->ball.radius) {
-                    state->ball.y = paddle_top - state->ball.radius;
-                    float center = state->paddle_x + state->paddle_w * 0.5f;
-                    float offset = (state->ball.x - center) / (state->paddle_w * 0.5f);
-                    if (offset < -1.0f) offset = -1.0f;
-                    if (offset > 1.0f) offset = 1.0f;
-                    float max_deflect = (float)(70.0 * M_PI / 180.0);
-                    state->ball.angle_rad = (-M_PI * 0.5f) + offset * max_deflect;
+                        float nearest_x = fmaxf(paddle_left, fminf(state->ball.x, paddle_right));
+                        float nearest_y = fmaxf(paddle_top, fminf(state->ball.y, paddle_bottom));
+                        float dx = state->ball.x - nearest_x;
+                        float dy = state->ball.y - nearest_y;
+                        float dist_sq = dx * dx + dy * dy;
+                        if (dist_sq <= state->ball.radius * state->ball.radius) {
+                            state->ball.y = paddle_top - state->ball.radius;
+                            float center = state->paddle_x + state->paddle_w * 0.5f;
+                            float offset = (state->ball.x - center) / (state->paddle_w * 0.5f);
+                            if (offset < -1.0f) offset = -1.0f;
+                            if (offset > 1.0f) offset = 1.0f;
+                            float max_deflect = (float)(70.0 * M_PI / 180.0);
+                            state->ball.angle_rad = (-M_PI * 0.5f) + offset * max_deflect;
+                            state->ball.angle_rad = normalize_angle(state->ball.angle_rad);
+                        }
+                    }
+
+                    if (state->ball.x < min_x) {
+                        state->ball.x = min_x;
+                        state->ball.angle_rad = M_PI - state->ball.angle_rad;
+                        state->ball.angle_rad = normalize_angle(state->ball.angle_rad);
+                    } else if (state->ball.x > max_x) {
+                        state->ball.x = max_x;
+                        state->ball.angle_rad = M_PI - state->ball.angle_rad;
+                        state->ball.angle_rad = normalize_angle(state->ball.angle_rad);
+                    }
+                if (state->ball.y < min_y) {
+                    state->ball.y = min_y;
+                    state->ball.angle_rad = -state->ball.angle_rad;
                     state->ball.angle_rad = normalize_angle(state->ball.angle_rad);
-                    // Recompute velocity for remaining frame time not simulated; rely on next frame.
-                }
-            }
-
-            if (state->ball.x < min_x) {
-                state->ball.x = min_x;
-                state->ball.angle_rad = M_PI - state->ball.angle_rad;
-                state->ball.angle_rad = normalize_angle(state->ball.angle_rad);
-            } else if (state->ball.x > max_x) {
-                state->ball.x = max_x;
-                state->ball.angle_rad = M_PI - state->ball.angle_rad;
-                state->ball.angle_rad = normalize_angle(state->ball.angle_rad);
-            }
-            if (state->ball.y < min_y) {
-                state->ball.y = min_y;
-                state->ball.angle_rad = -state->ball.angle_rad;
-                state->ball.angle_rad = normalize_angle(state->ball.angle_rad);
-            } else if (state->ball.y > max_y) {
-                state->lives--;
-                if (state->lives <= 0) {
-                    SDL_AtomicSet(&state->game_phase, GAME_OVER);
-                    SDL_AtomicSet(&state->move_left, 0);
-                    SDL_AtomicSet(&state->move_right, 0);
-                } else {
-                    state->paddle_x = (float)state->play_x + ((float)state->play_width - state->paddle_w) * 0.5f;
-                    state->ball.x = state->paddle_x + state->paddle_w * 0.5f;
-                    state->ball.y = state->paddle_y - state->ball.radius - 1.0f;
-                    state->ball.angle_rad = normalize_angle((float)(M_PI / 4.0));
+                } else if (state->ball.y > max_y) {
+                    state->lives--;
+                    if (state->lives <= 0) {
+                        state->pending_score = state->score;
+                        state->initials_pos = 0;
+                        state->initials_input[0] = 'A';
+                        state->initials_input[1] = 'A';
+                        state->initials_input[2] = 'A';
+                        state->initials_input[3] = '\0';
+                        SDL_AtomicSet(&state->game_phase, GAME_OVER);
+                        SDL_AtomicSet(&state->move_left, 0);
+                        SDL_AtomicSet(&state->move_right, 0);
+                    } else {
+                        state->paddle_x = (float)state->play_x + ((float)state->play_width - state->paddle_w) * 0.5f;
+                            state->ball.x = state->paddle_x + state->paddle_w * 0.5f;
+                            state->ball.y = state->paddle_y - state->ball.radius - 1.0f;
+                            state->ball.angle_rad = normalize_angle((float)(M_PI / 4.0));
+                            state->ball_respawn_timer = state->ball_respawn_delay;
+                            SDL_AtomicSet(&state->move_left, 0);
+                            SDL_AtomicSet(&state->move_right, 0);
+                        }
+                        break;
+                    }
                 }
             }
         }
@@ -318,17 +470,17 @@ static int render_thread(void *userdata) {
             draw_text(state->renderer, panel_x + 32, base_y, 2, info, "DIFFICULTY");
             char buffer[64];
             base_y += 36;
-            snprintf(buffer, sizeof(buffer), "BALL: %d", (int)lroundf(state->menu_ball_speed));
-            draw_text(state->renderer, panel_x + 32, base_y, 2, info, buffer);
-            base_y += 26;
-            snprintf(buffer, sizeof(buffer), "PADDLE: %d", (int)lroundf(state->menu_paddle_w));
+            const char *diff_name = "MEDIUM";
+            if (state->menu_difficulty == 0) diff_name = "EASY";
+            else if (state->menu_difficulty == 2) diff_name = "HARD";
+            snprintf(buffer, sizeof(buffer), "%s", diff_name);
             draw_text(state->renderer, panel_x + 32, base_y, 2, info, buffer);
             base_y += 32;
             draw_text(state->renderer, panel_x + 32, base_y, 2, info, "ENTER TO START");
         } else {
             // Score digits.
             SDL_Color score_color = {220, 220, 235, 255};
-            int digit_size = 28;
+            int digit_size = 36;
             int score_x = panel_x + 32;
             int score_y = 40;
             draw_number(state->renderer, score_x, score_y, digit_size, score_color, state->score);
@@ -342,12 +494,34 @@ static int render_thread(void *userdata) {
             for (int i = 0; i < state->lives; ++i) {
                 draw_filled_circle(state->renderer, life_start_x + i * life_spacing, life_y, life_radius);
             }
+            SDL_Color level_color = {180, 210, 255, 255};
+            draw_text(state->renderer, panel_x + 32, life_y + 32, 4, level_color, "LEVEL");
+            draw_number(state->renderer, panel_x + 180, life_y + 24, 26, level_color, state->level);
+
+            // High score table.
+            SDL_Color hs_color = {190, 205, 225, 255};
+            int hs_y = life_y + 120; // adjust positioning
+            draw_text(state->renderer, panel_x + 32, hs_y, 3, hs_color, "HIGH SCORES");
+            hs_y += 34;
+            for (int i = 0; i < 5; ++i) {
+                char line[64];
+                HighScore *hs = &state->highscores[i];
+                if (hs->score > 0) {
+                    snprintf(line, sizeof(line), "%s  %c  %d", hs->initials, hs->difficulty, hs->score);
+                } else {
+                    snprintf(line, sizeof(line), "---  -  0");
+                }
+                draw_text(state->renderer, panel_x + 32, hs_y, 3, hs_color, line);
+                hs_y += 30;
+            }
         }
 
         if (phase == GAME_MENU) {
             draw_menu_ui(state);
         } else if (phase == GAME_OVER) {
             draw_game_over_ui(state);
+        } else if (phase == GAME_CONGRATS) {
+            draw_congrats_ui(state);
         }
 
         SDL_RenderPresent(state->renderer);

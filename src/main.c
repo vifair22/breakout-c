@@ -34,6 +34,17 @@ static void start_new_game(RenderState *state, int starting_lives) {
     state->ball.speed = state->menu_ball_speed;
     state->score = 0;
     state->lives = starting_lives;
+    if (state->lives > 8) state->lives = 8;
+    state->level = 1;
+    state->congrats_timer = 0.0f;
+    state->ball_respawn_timer = state->ball_respawn_delay;
+    state->current_difficulty = state->menu_difficulty;
+    state->pending_score = 0;
+    state->initials_pos = 0;
+    state->initials_input[0] = 'A';
+    state->initials_input[1] = 'A';
+    state->initials_input[2] = 'A';
+    state->initials_input[3] = '\0';
     fill_bricks(&state->bricks);
     reset_ball_and_paddle(state);
     SDL_AtomicSet(&state->move_left, 0);
@@ -121,15 +132,9 @@ int main(int argc, char *argv[]) {
     const float default_paddle_w = 120.0f;
     const float paddle_h = 16.0f;
     const float paddle_speed = 512.0f;
-    const float min_paddle_w = 80.0f;
-    const float max_paddle_w = 200.0f;
-    const float paddle_step = 8.0f;
 
     const float ball_radius = 6.0f;
     const float default_ball_speed = 512.0f;
-    const float min_ball_speed = 300.0f;
-    const float max_ball_speed = 900.0f;
-    const float ball_step = 32.0f;
 
     Ball ball = {
         .x = 0.0f,
@@ -173,6 +178,9 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    const float difficulty_paddle_w[3] = {180.0f, 120.0f, 90.0f};
+    const char *default_initials = "---";
+
     RenderState render_state = {
         .window = window,
         .renderer = renderer,
@@ -188,18 +196,38 @@ int main(int argc, char *argv[]) {
         .panel_width = panel_width,
         .score = 0,
         .lives = starting_lives,
+        .level = 1,
+        .ball_respawn_timer = 0.0f,
+        .ball_respawn_delay = 0.75f,
+        .congrats_timer = 0.0f,
+        .pending_score = 0,
         .target_frame_seconds = target_frame_seconds,
         .vsync_supported = vsync_supported,
         .vsync_enabled = vsync_enabled,
-        .paddle_w = default_paddle_w,
+        .paddle_w = difficulty_paddle_w[1],
         .paddle_h = paddle_h,
         .paddle_speed = paddle_speed,
         .menu_ball_speed = default_ball_speed,
-        .menu_paddle_w = default_paddle_w,
+        .menu_paddle_w = difficulty_paddle_w[1],
+        .menu_difficulty = 1,
+        .current_difficulty = 1,
         .default_ball_speed = default_ball_speed,
         .default_paddle_w = default_paddle_w,
         .bricks = bricks,
     };
+    render_state.initials_pos = 0;
+    render_state.initials_input[0] = 'A';
+    render_state.initials_input[1] = 'A';
+    render_state.initials_input[2] = 'A';
+    render_state.initials_input[3] = '\0';
+    for (int i = 0; i < 5; ++i) {
+        render_state.highscores[i].score = 0;
+        render_state.highscores[i].difficulty = '-';
+        render_state.highscores[i].initials[0] = default_initials[0];
+        render_state.highscores[i].initials[1] = default_initials[1];
+        render_state.highscores[i].initials[2] = default_initials[2];
+        render_state.highscores[i].initials[3] = '\0';
+    }
     reset_ball_and_paddle(&render_state);
 
     SDL_Thread *thread = start_render_thread(&render_state);
@@ -220,12 +248,12 @@ int main(int argc, char *argv[]) {
                 if (event.type == SDL_QUIT) {
                     running = false;
                     SDL_AtomicSet(&render_state.running, 0);
-                } else if (event.type == SDL_KEYDOWN) {
-                    SDL_Keycode key = event.key.keysym.sym;
-                    if (key == SDLK_ESCAPE) {
-                        running = false;
-                        SDL_AtomicSet(&render_state.running, 0);
-                    }
+    } else if (event.type == SDL_KEYDOWN) {
+        SDL_Keycode key = event.key.keysym.sym;
+        if (key == SDLK_ESCAPE) {
+            running = false;
+            SDL_AtomicSet(&render_state.running, 0);
+        }
                     if (key == SDLK_F3) {
                         int current = SDL_AtomicGet(&render_state.show_overlay);
                         SDL_AtomicSet(&render_state.show_overlay, current ? 0 : 1);
@@ -236,31 +264,39 @@ int main(int argc, char *argv[]) {
                         if (key == SDLK_UP) {
                             if (selection > 0) selection--;
                         } else if (key == SDLK_DOWN) {
-                            if (selection < 2) selection++;
+                            if (selection < 1) selection++;
                         } else if (key == SDLK_LEFT || key == SDLK_a) {
                             if (selection == 0) {
-                                render_state.menu_ball_speed -= ball_step;
-                                if (render_state.menu_ball_speed < min_ball_speed) render_state.menu_ball_speed = min_ball_speed;
-                            } else if (selection == 1) {
-                                render_state.menu_paddle_w -= paddle_step;
-                                if (render_state.menu_paddle_w < min_paddle_w) render_state.menu_paddle_w = min_paddle_w;
+                                int diff = render_state.menu_difficulty;
+                                if (diff > 0) diff--;
+                                render_state.menu_difficulty = diff;
+                                render_state.menu_paddle_w = difficulty_paddle_w[diff];
                             }
                         } else if (key == SDLK_RIGHT || key == SDLK_d) {
                             if (selection == 0) {
-                                render_state.menu_ball_speed += ball_step;
-                                if (render_state.menu_ball_speed > max_ball_speed) render_state.menu_ball_speed = max_ball_speed;
-                            } else if (selection == 1) {
-                                render_state.menu_paddle_w += paddle_step;
-                                if (render_state.menu_paddle_w > max_paddle_w) render_state.menu_paddle_w = max_paddle_w;
+                                int diff = render_state.menu_difficulty;
+                                if (diff < 2) diff++;
+                                render_state.menu_difficulty = diff;
+                                render_state.menu_paddle_w = difficulty_paddle_w[diff];
                             }
                         } else if (key == SDLK_RETURN || key == SDLK_SPACE) {
-                            selection = 2;
+                            selection = 1;
                             SDL_AtomicSet(&render_state.menu_selection, selection);
                             start_new_game(&render_state, starting_lives);
                             continue;
                         }
                         SDL_AtomicSet(&render_state.menu_selection, selection);
-                    } else if (phase == GAME_PLAYING) {
+                } else if (phase == GAME_PLAYING) {
+                    if (key == SDLK_F6) {
+                        // Debug: skip to next level.
+                        reset_ball_and_paddle(&render_state);
+                        render_state.ball_respawn_timer = render_state.ball_respawn_delay;
+                            render_state.congrats_timer = 3.0f;
+                            SDL_AtomicSet(&render_state.move_left, 0);
+                            SDL_AtomicSet(&render_state.move_right, 0);
+                            SDL_AtomicSet(&render_state.game_phase, GAME_CONGRATS);
+                            continue;
+                        }
                         if (key == SDLK_a || key == SDLK_LEFT) {
                             SDL_AtomicSet(&render_state.move_left, 1);
                         }
@@ -268,7 +304,22 @@ int main(int argc, char *argv[]) {
                             SDL_AtomicSet(&render_state.move_right, 1);
                         }
                     } else if (phase == GAME_OVER) {
-                        if (key == SDLK_RETURN || key == SDLK_SPACE) {
+                        if ((key >= SDLK_a && key <= SDLK_z) || (key >= SDLK_0 && key <= SDLK_9)) {
+                            if (render_state.initials_pos < 3) {
+                                char c = (char)key;
+                                if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+                                render_state.initials_input[render_state.initials_pos] = c;
+                                render_state.initials_pos++;
+                            }
+                        } else if (key == SDLK_BACKSPACE) {
+                            if (render_state.initials_pos > 0) {
+                                render_state.initials_pos--;
+                                render_state.initials_input[render_state.initials_pos] = 'A';
+                            }
+                        } else if (key == SDLK_RETURN || key == SDLK_SPACE) {
+                            int final_score = (render_state.pending_score > 0) ? render_state.pending_score : render_state.score;
+                            insert_high_score(&render_state, final_score, render_state.initials_input);
+                            render_state.pending_score = 0;
                             SDL_AtomicSet(&render_state.game_phase, GAME_MENU);
                             SDL_AtomicSet(&render_state.move_left, 0);
                             SDL_AtomicSet(&render_state.move_right, 0);

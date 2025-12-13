@@ -23,10 +23,17 @@ typedef struct BrickGrid {
     SDL_Color row_colors[8];
 } BrickGrid;
 
+typedef struct HighScore {
+    char initials[4];
+    int score;
+    char difficulty;
+} HighScore;
+
 typedef enum GamePhase {
     GAME_MENU = 0,
     GAME_PLAYING,
     GAME_OVER,
+    GAME_CONGRATS,
 } GamePhase;
 
 typedef struct RenderState {
@@ -44,6 +51,13 @@ typedef struct RenderState {
     int panel_width;
     int score;
     int lives;
+    int level;
+    float ball_respawn_timer;
+    float ball_respawn_delay;
+    float congrats_timer;
+    int pending_score;
+    char initials_input[4];
+    int initials_pos;
     float target_frame_seconds;
     bool vsync_supported;
     bool vsync_enabled;
@@ -58,11 +72,15 @@ typedef struct RenderState {
     SDL_atomic_t show_overlay;
     SDL_atomic_t game_phase;
     SDL_atomic_t menu_selection;
+    int menu_difficulty; // 0=easy,1=medium,2=hard
+    int current_difficulty;
     float menu_ball_speed;
     float menu_paddle_w;
     float default_ball_speed;
     float default_paddle_w;
+    HighScore highscores[5];
     BrickGrid bricks;
 } RenderState;
 
 SDL_Thread *start_render_thread(RenderState *state);
+void insert_high_score(RenderState *state, int score, const char *initials);
