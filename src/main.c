@@ -16,22 +16,6 @@
 #endif
 #endif
 
-static void fill_bricks(BrickGrid *bricks) {
-    for (int row = 0; row < bricks->rows; ++row) {
-        for (int col = 0; col < bricks->cols; ++col) {
-            bricks->bricks[row][col] = true;
-        }
-    }
-}
-
-static void reset_ball_and_paddle(RenderState *state) {
-    state->paddle_x = state->play_x + (state->play_width - state->paddle_w) / 2.0f;
-    state->paddle_y = state->play_y + state->play_height - state->paddle_h - 12.0f;
-    state->ball.x = state->paddle_x + state->paddle_w * 0.5f;
-    state->ball.y = state->paddle_y - state->ball.radius - 1.0f;
-    state->ball.angle_rad = (float)(M_PI / 4.0);
-}
-
 static void start_new_game(RenderState *state, int starting_lives) {
     state->paddle_w = state->menu_paddle_w;
     state->ball.speed = state->menu_ball_speed;
@@ -49,8 +33,9 @@ static void start_new_game(RenderState *state, int starting_lives) {
     state->initials_input[2] = 'A';
     state->initials_input[3] = '\0';
     state->particle_count = 0;
-    fill_bricks(&state->bricks);
-    reset_ball_and_paddle(state);
+    game_reset_bricks(&state->bricks);
+    state->paddle_y = state->play_y + state->play_height - state->paddle_h - 12.0f;
+    game_reset_ball_on_paddle(state);
     SDL_AtomicSet(&state->move_left, 0);
     SDL_AtomicSet(&state->move_right, 0);
     SDL_AtomicSet(&state->game_phase, GAME_PLAYING);
@@ -179,10 +164,8 @@ int main(int argc, char *argv[]) {
             row_color = red;
         }
         bricks.row_colors[row] = row_color;
-        for (int col = 0; col < brick_cols; ++col) {
-            bricks.bricks[row][col] = true;
-        }
     }
+    game_reset_bricks(&bricks);
 
     const float difficulty_paddle_w[3] = {180.0f, 120.0f, 90.0f};
     const char *default_initials = "---";
@@ -242,7 +225,8 @@ int main(int argc, char *argv[]) {
                              render_state.remote_highscore_count,
                              render_state.highscores);
     score_sync_start(&render_state);
-    reset_ball_and_paddle(&render_state);
+    render_state.paddle_y = render_state.play_y + render_state.play_height - render_state.paddle_h - 12.0f;
+    game_reset_ball_on_paddle(&render_state);
 
     SDL_Thread *thread = start_render_thread(&render_state);
     if (!thread) {
@@ -331,7 +315,7 @@ int main(int argc, char *argv[]) {
                 } else if (phase == GAME_PLAYING) {
                     if (key == SDLK_F6) {
                         // Debug: skip to next level.
-                        reset_ball_and_paddle(&render_state);
+                        game_reset_ball_on_paddle(&render_state);
                         render_state.ball_respawn_timer = render_state.ball_respawn_delay;
                             render_state.congrats_timer = 3.0f;
                             SDL_AtomicSet(&render_state.move_left, 0);

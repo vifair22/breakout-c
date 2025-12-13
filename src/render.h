@@ -85,6 +85,7 @@ typedef struct RenderState {
         float x, y;
         float vx, vy;
         float life;
+        float life0;
     } particles[256];
     int particle_count;
     BrickGrid bricks;

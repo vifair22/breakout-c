@@ -39,14 +39,14 @@ static bool any_bricks_remaining(const BrickGrid *bricks) {
     return false;
 }
 
-static void reset_ball_on_paddle(RenderState *state) {
+void game_reset_ball_on_paddle(RenderState *state) {
     state->paddle_x = (float)state->play_x + ((float)state->play_width - state->paddle_w) * 0.5f;
     state->ball.x = state->paddle_x + state->paddle_w * 0.5f;
     state->ball.y = state->paddle_y - state->ball.radius - 1.0f;
     state->ball.angle_rad = normalize_angle((float)(M_PI / 4.0));
 }
 
-static void rebuild_bricks(BrickGrid *bricks) {
+void game_reset_bricks(BrickGrid *bricks) {
     for (int row = 0; row < bricks->rows; ++row) {
         for (int col = 0; col < bricks->cols; ++col) {
             bricks->bricks[row][col] = true;
@@ -65,7 +65,8 @@ static void spawn_brick_particles(RenderState *state, float cx, float cy) {
         state->particles[idx].y = cy;
         state->particles[idx].vx = cosf(angle) * speed;
         state->particles[idx].vy = sinf(angle) * speed;
-        state->particles[idx].life = 0.2f;
+        state->particles[idx].life = 0.4f;
+        state->particles[idx].life0 = state->particles[idx].life;
     }
 }
 
@@ -80,8 +81,99 @@ static void spawn_ball_explosion(RenderState *state, float cx, float cy) {
         state->particles[idx].y = cy;
         state->particles[idx].vx = cosf(angle) * speed;
         state->particles[idx].vy = sinf(angle) * speed;
-        state->particles[idx].life = 0.25f;
+        state->particles[idx].life = 0.5f;
+        state->particles[idx].life0 = state->particles[idx].life;
     }
+}
+
+static void update_particles(RenderState *state, float fdt) {
+    float damp = 0.98f;
+    float wall_left = (float)state->play_x;
+    float wall_right = (float)(state->play_x + state->play_width);
+    float wall_top = (float)state->play_y;
+    float wall_bottom = (float)(state->play_y + state->play_height);
+    BrickGrid *bricks = &state->bricks;
+    float brick_area_bottom = (float)bricks->top + bricks->rows * bricks->cell_h;
+    float brick_area_right = (float)state->play_x + bricks->cols * bricks->cell_w;
+    int count = state->particle_count;
+    for (int i = 0; i < count; ) {
+        float life = state->particles[i].life - fdt;
+        state->particles[i].life = life;
+        state->particles[i].x += state->particles[i].vx * fdt;
+        state->particles[i].y += state->particles[i].vy * fdt;
+        state->particles[i].vy += 400.0f * fdt;
+        state->particles[i].vx *= damp;
+        state->particles[i].vy *= damp;
+        float px = state->particles[i].x;
+        float py = state->particles[i].y;
+        // Bounce off walls/roof; remove if touching bottom.
+        if (px < wall_left) {
+            state->particles[i].x = wall_left;
+            state->particles[i].vx = -state->particles[i].vx * 0.75f;
+        } else if (px > wall_right) {
+            state->particles[i].x = wall_right;
+            state->particles[i].vx = -state->particles[i].vx * 0.75f;
+        }
+        if (py < wall_top) {
+            state->particles[i].y = wall_top;
+            state->particles[i].vy = -state->particles[i].vy * 0.75f;
+        } else if (py > wall_bottom) {
+            life = -1.0f; // mark for removal at bottom
+        }
+
+        // Collide with bricks (only those still present).
+        if (py >= bricks->top && py <= brick_area_bottom && px >= state->play_x && px <= brick_area_right) {
+            int col = (int)((px - state->play_x) / bricks->cell_w);
+            int row = (int)((py - bricks->top) / bricks->cell_h);
+            if (row >= 0 && row < bricks->rows && col >= 0 && col < bricks->cols && bricks->bricks[row][col]) {
+                float cell_x = (float)state->play_x + col * bricks->cell_w;
+                float cell_y = (float)bricks->top + row * bricks->cell_h;
+                float cell_r = cell_x + bricks->cell_w;
+                float cell_b = cell_y + bricks->cell_h;
+                float dx_left = px - cell_x;
+                float dx_right = cell_r - px;
+                float dy_top = py - cell_y;
+                float dy_bottom = cell_b - py;
+                float min_pen = dx_left;
+                int axis = 0; // 0=x left,1=x right,2=y top,3=y bottom
+                if (dx_right < min_pen) { min_pen = dx_right; axis = 1; }
+                if (dy_top < min_pen) { min_pen = dy_top; axis = 2; }
+                if (dy_bottom < min_pen) { min_pen = dy_bottom; axis = 3; }
+                if (axis == 0) {
+                    state->particles[i].x = cell_x;
+                    state->particles[i].vx = -fabsf(state->particles[i].vx) * 0.7f;
+                } else if (axis == 1) {
+                    state->particles[i].x = cell_r;
+                    state->particles[i].vx = fabsf(state->particles[i].vx) * 0.7f;
+                } else if (axis == 2) {
+                    state->particles[i].y = cell_y;
+                    state->particles[i].vy = -fabsf(state->particles[i].vy) * 0.7f;
+                } else {
+                    state->particles[i].y = cell_b;
+                    state->particles[i].vy = fabsf(state->particles[i].vy) * 0.7f;
+                }
+            }
+        }
+
+        // Collide with paddle.
+        float paddle_left = state->paddle_x;
+        float paddle_right = state->paddle_x + state->paddle_w;
+        float paddle_top = state->paddle_y;
+        float paddle_bottom = state->paddle_y + state->paddle_h;
+        if (px >= paddle_left && px <= paddle_right && py >= paddle_top && py <= paddle_bottom) {
+            state->particles[i].y = paddle_top;
+            state->particles[i].vy = -fabsf(state->particles[i].vy) * 0.8f;
+            state->particles[i].vx *= 0.9f;
+        }
+
+        if (life <= 0.0f) {
+            state->particles[i] = state->particles[count - 1];
+            count--;
+            continue;
+        }
+        ++i;
+    }
+    state->particle_count = count;
 }
 
 static void start_next_level(RenderState *state) {
@@ -90,8 +182,8 @@ static void start_next_level(RenderState *state) {
     if (state->lives > 8) state->lives = 8;
     state->ball.speed *= 1.1f; // modest speed bump per level
     state->particle_count = 0;
-    rebuild_bricks(&state->bricks);
-    reset_ball_on_paddle(state);
+    game_reset_bricks(&state->bricks);
+    game_reset_ball_on_paddle(state);
     state->ball_respawn_timer = state->ball_respawn_delay;
     state->congrats_timer = 0.0f;
     SDL_AtomicSet(&state->move_left, 0);
@@ -126,9 +218,15 @@ void game_tick(RenderState *state, double dt) {
         start_next_level(state);
         phase = (GamePhase)SDL_AtomicGet(&state->game_phase);
     }
-    if (phase != GAME_PLAYING) return;
-
     float fdt = (float)dt;
+    if (phase != GAME_PLAYING) {
+        // Let particles finish animating during menus/overlays.
+        if (state->particle_count > 0) {
+            update_particles(state, fdt);
+        }
+        return;
+    }
+
     float move_dir = 0.0f;
     if (state->ball_respawn_timer <= 0.0f) {
         if (SDL_AtomicGet(&state->move_left)) move_dir -= 1.0f;
@@ -204,7 +302,7 @@ void game_tick(RenderState *state, double dt) {
             }
 
             if (level_cleared) {
-                reset_ball_on_paddle(state);
+                game_reset_ball_on_paddle(state);
                 state->ball_respawn_timer = state->ball_respawn_delay;
                 state->congrats_timer = 3.0f;
                 SDL_AtomicSet(&state->move_left, 0);
@@ -269,10 +367,7 @@ void game_tick(RenderState *state, double dt) {
                     SDL_AtomicSet(&state->move_left, 0);
                     SDL_AtomicSet(&state->move_right, 0);
                 } else {
-                    state->paddle_x = (float)state->play_x + ((float)state->play_width - state->paddle_w) * 0.5f;
-                    state->ball.x = state->paddle_x + state->paddle_w * 0.5f;
-                    state->ball.y = state->paddle_y - state->ball.radius - 1.0f;
-                    state->ball.angle_rad = normalize_angle((float)(M_PI / 4.0));
+                    game_reset_ball_on_paddle(state);
                     state->ball_respawn_timer = state->ball_respawn_delay;
                     SDL_AtomicSet(&state->move_left, 0);
                     SDL_AtomicSet(&state->move_right, 0);
@@ -283,23 +378,5 @@ void game_tick(RenderState *state, double dt) {
         }
     }
 
-    // Particle update.
-    float damp = 0.98f;
-    int count = state->particle_count;
-    for (int i = 0; i < count; ) {
-        float life = state->particles[i].life - fdt;
-        state->particles[i].life = life;
-        state->particles[i].x += state->particles[i].vx * fdt;
-        state->particles[i].y += state->particles[i].vy * fdt;
-        state->particles[i].vy += 400.0f * fdt;
-        state->particles[i].vx *= damp;
-        state->particles[i].vy *= damp;
-        if (life <= 0.0f) {
-            state->particles[i] = state->particles[count - 1];
-            count--;
-            continue;
-        }
-        ++i;
-    }
-    state->particle_count = count;
+    update_particles(state, fdt);
 }

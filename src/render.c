@@ -8,13 +8,33 @@
 #include <string.h>
 
 static void draw_particles(RenderState *state) {
-    SDL_Color pc = {255, 200, 120, 255};
-    SDL_SetRenderDrawColor(state->renderer, pc.r, pc.g, pc.b, pc.a);
+    SDL_Color pc = {255, 235, 120, 255};
+    Uint32 ticks = SDL_GetTicks();
+    const float two_pi = 6.2831853f;
+    const float flicker_hz = 2.5f; // slower shimmer
+    const int base_size = 3;
     for (int i = 0; i < state->particle_count; ++i) {
+        // Brightness flicker: phase each particle differently for a subtle fireworks shimmer.
+        float phase = ((float)(ticks % 1000) / 1000.0f) * flicker_hz; // wrap faster
+        phase += (float)(i * 37u) * 0.013f;                          // per-particle offset
+        float glow = 0.2f + 0.8f * fabsf(sinf(phase * two_pi));      // wider swing 0.2..1.0
+        float life_ratio = 1.0f;
+        if (state->particles[i].life0 > 0.0f) {
+            life_ratio = state->particles[i].life / state->particles[i].life0;
+            if (life_ratio < 0.0f) life_ratio = 0.0f;
+            if (life_ratio > 1.0f) life_ratio = 1.0f;
+        }
+        Uint8 cr = (Uint8)(pc.r * glow);
+        Uint8 cg = (Uint8)(pc.g * glow);
+        Uint8 cb = (Uint8)(pc.b * glow * 0.9f); // bias toward yellow by damping blue a touch
+        SDL_SetRenderDrawColor(state->renderer, cr, cg, cb, pc.a);
         int px = (int)state->particles[i].x;
         int py = (int)state->particles[i].y;
-        SDL_Rect r = {px - 1, py - 1, 3, 3};
-        SDL_RenderFillRect(state->renderer, &r);
+        float size_scale = (0.75f + 0.5f * glow) * life_ratio; // +/- ~25% around base size, then shrink out
+        int size = (int)(base_size * size_scale);
+        if (size < 1) continue; // fully faded
+        SDL_Rect rect = {px - size / 2, py - size / 2, size, size};
+        SDL_RenderFillRect(state->renderer, &rect);
     }
 }
 
@@ -94,8 +114,11 @@ static int render_thread(void *userdata) {
             SDL_SetRenderDrawColor(state->renderer, paddle_color.r, paddle_color.g, paddle_color.b, paddle_color.a);
             draw_filled_rect(state->renderer, (int32_t)state->paddle_x, (int32_t)state->paddle_y, (int32_t)state->paddle_w, (int32_t)state->paddle_h);
 
-            SDL_SetRenderDrawColor(state->renderer, state->ball.color.r, state->ball.color.g, state->ball.color.b, state->ball.color.a);
-            draw_filled_circle(state->renderer, (int32_t)state->ball.x, (int32_t)state->ball.y, (int32_t)state->ball.radius);
+            // Hide the ball once the game is over; draw for active/paused/congrats states.
+            if (phase != GAME_OVER) {
+                SDL_SetRenderDrawColor(state->renderer, state->ball.color.r, state->ball.color.g, state->ball.color.b, state->ball.color.a);
+                draw_filled_circle(state->renderer, (int32_t)state->ball.x, (int32_t)state->ball.y, (int32_t)state->ball.radius);
+            }
             draw_particles(state);
         }
 

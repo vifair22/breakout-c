@@ -178,7 +178,11 @@ void draw_congrats_ui(RenderState *state) {
     char buf[64];
     snprintf(buf, sizeof(buf), "Next: Level %d", state->level + 1);
     draw_text(r, box_x + 28, box_y + 84, 2, info, buf);
-    draw_text(r, box_x + 28, box_y + 116, 2, info, "Get ready...");
+    Uint32 ticks = SDL_GetTicks();
+    bool blink = ((ticks / 350) % 2) == 0;
+    if (blink) {
+        draw_text(r, box_x + 28, box_y + 116, 3, info, "GET READY!");
+    }
 }
 
 void draw_pause_ui(RenderState *state) {
@@ -208,6 +212,8 @@ void draw_pause_ui(RenderState *state) {
     draw_text(r, box_x + 24, box_y + 20, 3, title, "PAUSED");
 
     int selection = SDL_AtomicGet(&state->pause_selection);
+    Uint32 ticks = SDL_GetTicks();
+    bool blink_on = ((ticks / 350) % 2) == 0;
     int option_w = box_w - 48;
     int option_x = box_x + 24;
     int option_y = box_y + 64;
@@ -219,7 +225,9 @@ void draw_pause_ui(RenderState *state) {
                            (selection == 0 ? option_bg_active.b : option_bg.b),
                            (selection == 0 ? option_bg_active.a : option_bg.a));
     draw_filled_rect(r, option_x, option_y, option_w, option_h);
-    draw_text_centered(r, option_x, option_y, option_w, option_h, 2, info, "RESUME");
+    if (selection != 0 || blink_on) {
+        draw_text_centered(r, option_x, option_y, option_w, option_h, 2, info, "RESUME");
+    }
 
     option_y += option_h + 16;
     SDL_Color quit_bg = {110, 70, 70, 255};
@@ -230,5 +238,7 @@ void draw_pause_ui(RenderState *state) {
                            (selection == 1 ? quit_bg_active.b : quit_bg.b),
                            (selection == 1 ? quit_bg_active.a : quit_bg.a));
     draw_filled_rect(r, option_x, option_y, option_w, option_h);
-    draw_text_centered(r, option_x, option_y, option_w, option_h, 2, title, "QUIT TO MENU");
+    if (selection != 1 || blink_on) {
+        draw_text_centered(r, option_x, option_y, option_w, option_h, 2, title, "QUIT TO MENU");
+    }
 }
