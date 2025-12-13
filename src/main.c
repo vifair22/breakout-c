@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include "render.h"
 #include "game.h"
+#include "audio.h"
 #include "score_sync.h"
 
 #ifndef M_PI
@@ -47,6 +48,7 @@ static void start_new_game(RenderState *state, int starting_lives) {
     state->initials_input[1] = 'A';
     state->initials_input[2] = 'A';
     state->initials_input[3] = '\0';
+    state->particle_count = 0;
     fill_bricks(&state->bricks);
     reset_ball_and_paddle(state);
     SDL_AtomicSet(&state->move_left, 0);
@@ -75,7 +77,7 @@ int main(int argc, char *argv[]) {
     SDL_SetHint(SDL_HINT_WINDOWS_TIMER_RESOLUTION, "1");
 #endif
 
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0) {
         SDL_Log("Failed to initialize SDL: %s", SDL_GetError());
         return 1;
     }
@@ -91,6 +93,8 @@ int main(int argc, char *argv[]) {
         SDL_Quit();
         return 1;
     }
+
+    audio_init();
 
     Uint32 renderer_flags = SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC;
     SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, renderer_flags);
@@ -224,6 +228,7 @@ int main(int argc, char *argv[]) {
     render_state.initials_input[1] = '?';
     render_state.initials_input[2] = '?';
     render_state.initials_input[3] = '\0';
+    render_state.particle_count = 0;
     highscores_set_defaults(render_state.local_highscores, default_initials);
     highscores_set_defaults(render_state.remote_highscores, default_initials);
     for (int i = 0; i < HIGH_SCORE_COUNT; ++i) {
@@ -291,6 +296,9 @@ int main(int argc, char *argv[]) {
                     if (key == SDLK_F3) {
                         int current = SDL_AtomicGet(&render_state.show_overlay);
                         SDL_AtomicSet(&render_state.show_overlay, current ? 0 : 1);
+                    }
+                    if (key == SDLK_F7) {
+                        audio_play_sound("brick");
                     }
 
                     if (phase == GAME_MENU) {
@@ -405,6 +413,7 @@ int main(int argc, char *argv[]) {
 
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
+    audio_shutdown();
     SDL_Quit();
     return 0;
 }

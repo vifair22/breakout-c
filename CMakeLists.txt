@@ -17,6 +17,7 @@ add_executable(break-out
     src/highscores.c
     src/game.c
     src/ui.c
+    src/audio.c
     src/score_sync.c
 )
 

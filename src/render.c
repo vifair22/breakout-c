@@ -7,6 +7,17 @@
 #include <stdio.h>
 #include <string.h>
 
+static void draw_particles(RenderState *state) {
+    SDL_Color pc = {255, 200, 120, 255};
+    SDL_SetRenderDrawColor(state->renderer, pc.r, pc.g, pc.b, pc.a);
+    for (int i = 0; i < state->particle_count; ++i) {
+        int px = (int)state->particles[i].x;
+        int py = (int)state->particles[i].y;
+        SDL_Rect r = {px - 1, py - 1, 3, 3};
+        SDL_RenderFillRect(state->renderer, &r);
+    }
+}
+
 static void draw_highscores_panel(RenderState *state, int panel_x, int start_y) {
     SDL_Color hs_color = {190, 205, 225, 255};
     int hs_y = start_y;
@@ -85,6 +96,7 @@ static int render_thread(void *userdata) {
 
             SDL_SetRenderDrawColor(state->renderer, state->ball.color.r, state->ball.color.g, state->ball.color.b, state->ball.color.a);
             draw_filled_circle(state->renderer, (int32_t)state->ball.x, (int32_t)state->ball.y, (int32_t)state->ball.radius);
+            draw_particles(state);
         }
 
         int panel_x = state->play_x + state->play_width + state->play_margin;

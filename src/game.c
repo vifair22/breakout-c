@@ -1,7 +1,9 @@
 #include "game.h"
 #include "render.h"
+#include "audio.h"
 #include <math.h>
 #include <SDL.h>
+#include <stdlib.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -52,11 +54,27 @@ static void rebuild_bricks(BrickGrid *bricks) {
     }
 }
 
+static void spawn_brick_particles(RenderState *state, float cx, float cy) {
+    const int max_particles = (int)(sizeof(state->particles) / sizeof(state->particles[0]));
+    int count = 3;
+    for (int i = 0; i < count && state->particle_count < max_particles; ++i) {
+        float angle = ((float)rand() / (float)RAND_MAX) * (float)(2.0 * M_PI);
+        float speed = 120.0f + 160.0f * ((float)rand() / (float)RAND_MAX);
+        int idx = state->particle_count++;
+        state->particles[idx].x = cx;
+        state->particles[idx].y = cy;
+        state->particles[idx].vx = cosf(angle) * speed;
+        state->particles[idx].vy = sinf(angle) * speed;
+        state->particles[idx].life = 0.4f;
+    }
+}
+
 static void start_next_level(RenderState *state) {
     state->level += 1;
     state->lives += 1;
     if (state->lives > 8) state->lives = 8;
     state->ball.speed *= 1.1f; // modest speed bump per level
+    state->particle_count = 0;
     rebuild_bricks(&state->bricks);
     reset_ball_on_paddle(state);
     state->ball_respawn_timer = state->ball_respawn_delay;
@@ -148,6 +166,9 @@ void game_tick(RenderState *state, double dt) {
                     bricks->bricks[row][col] = false;
                     state->brick_chain ++;
                     state->score += 10 * state->brick_chain;
+                    float cx = rx + bricks->cell_w * 0.5f;
+                    float cy = ry + bricks->cell_h * 0.5f;
+                    spawn_brick_particles(state, cx, cy);
                     float abs_dx = fabsf(dx);
                     float abs_dy = fabsf(dy);
                     if (abs_dx > abs_dy) {
@@ -244,4 +265,24 @@ void game_tick(RenderState *state, double dt) {
             break;
         }
     }
+
+    // Particle update.
+    float damp = 0.98f;
+    int count = state->particle_count;
+    for (int i = 0; i < count; ) {
+        float life = state->particles[i].life - fdt;
+        state->particles[i].life = life;
+        state->particles[i].x += state->particles[i].vx * fdt;
+        state->particles[i].y += state->particles[i].vy * fdt;
+        state->particles[i].vy += 400.0f * fdt;
+        state->particles[i].vx *= damp;
+        state->particles[i].vy *= damp;
+        if (life <= 0.0f) {
+            state->particles[i] = state->particles[count - 1];
+            count--;
+            continue;
+        }
+        ++i;
+    }
+    state->particle_count = count;
 }
