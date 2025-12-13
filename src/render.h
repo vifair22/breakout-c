@@ -31,8 +31,6 @@ typedef enum GamePhase {
     GAME_CONGRATS,
 } GamePhase;
 
-#define HIGH_SCORE_COUNT 15
-
 typedef struct RenderState {
     SDL_Window *window;
     SDL_Renderer *renderer;
@@ -80,4 +78,3 @@ typedef struct RenderState {
 } RenderState;
 
 SDL_Thread *start_render_thread(RenderState *state);
-void insert_high_score(RenderState *state, int score, const char *initials);

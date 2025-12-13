@@ -124,3 +124,21 @@ bool highscores_load(HighScore *scores) {
     convert_from_disk(entries, scores, header.count);
     return true;
 }
+
+void highscores_insert(HighScore *scores, int score, char difficulty, const char *initials) {
+    HighScore entry = {0};
+    strncpy(entry.initials, initials, sizeof(entry.initials) - 1);
+    entry.initials[sizeof(entry.initials) - 1] = '\0';
+    entry.score = score;
+    entry.difficulty = difficulty;
+
+    for (int i = 0; i < HIGH_SCORE_COUNT; ++i) {
+        if (score > scores[i].score) {
+            for (int j = HIGH_SCORE_COUNT - 1; j > i; --j) {
+                scores[j] = scores[j - 1];
+            }
+            scores[i] = entry;
+            break;
+        }
+    }
+}

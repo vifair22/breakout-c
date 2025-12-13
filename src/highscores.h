@@ -13,3 +13,4 @@ typedef struct HighScore {
 void highscores_set_defaults(HighScore *scores, const char *default_initials);
 bool highscores_save(const HighScore *scores);
 bool highscores_load(HighScore *scores);
+void highscores_insert(HighScore *scores, int score, char difficulty, const char *initials);

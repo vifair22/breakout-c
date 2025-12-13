@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdbool.h>
 #include "render.h"
+#include "game.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -312,7 +313,9 @@ int main(int argc, char *argv[]) {
                             }
                         } else if (key == SDLK_RETURN || key == SDLK_SPACE) {
                             int final_score = (render_state.pending_score > 0) ? render_state.pending_score : render_state.score;
-                            insert_high_score(&render_state, final_score, render_state.initials_input);
+                            char diff = game_difficulty_letter(render_state.current_difficulty);
+                            highscores_insert(render_state.highscores, final_score, diff, render_state.initials_input);
+                            highscores_save(render_state.highscores);
                             render_state.pending_score = 0;
                             SDL_AtomicSet(&render_state.game_phase, GAME_MENU);
                             SDL_AtomicSet(&render_state.move_left, 0);
