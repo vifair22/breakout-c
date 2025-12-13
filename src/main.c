@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include "render.h"
 #include "game.h"
+#include "score_sync.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -216,14 +217,26 @@ int main(int argc, char *argv[]) {
         .default_paddle_w = default_paddle_w,
         .bricks = bricks,
         .brick_chain = 0,
+        .remote_highscore_count = 0,
     };
     render_state.initials_pos = 0;
     render_state.initials_input[0] = 'A';
     render_state.initials_input[1] = 'A';
     render_state.initials_input[2] = 'A';
     render_state.initials_input[3] = '\0';
-    highscores_set_defaults(render_state.highscores, default_initials);
-    highscores_load(render_state.highscores);
+    highscores_set_defaults(render_state.local_highscores, default_initials);
+    highscores_set_defaults(render_state.remote_highscores, default_initials);
+    for (int i = 0; i < HIGH_SCORE_COUNT; ++i) {
+        render_state.remote_highscores[i].origin = HIGH_SCORE_ORIGIN_REMOTE;
+    }
+    highscores_load_all(render_state.local_highscores,
+                        render_state.remote_highscores,
+                        &render_state.remote_highscore_count);
+    highscores_build_display(render_state.local_highscores,
+                             render_state.remote_highscores,
+                             render_state.remote_highscore_count,
+                             render_state.highscores);
+    score_sync_start(&render_state);
     reset_ball_and_paddle(&render_state);
 
     SDL_Thread *thread = start_render_thread(&render_state);
@@ -315,8 +328,14 @@ int main(int argc, char *argv[]) {
                         } else if (key == SDLK_RETURN || key == SDLK_SPACE) {
                             int final_score = (render_state.pending_score > 0) ? render_state.pending_score : render_state.score;
                             char diff = game_difficulty_letter(render_state.current_difficulty);
-                            highscores_insert(render_state.highscores, final_score, diff, render_state.initials_input);
-                            highscores_save(render_state.highscores);
+                            highscores_insert(render_state.local_highscores, final_score, diff, render_state.initials_input);
+                            highscores_build_display(render_state.local_highscores,
+                                                     render_state.remote_highscores,
+                                                     render_state.remote_highscore_count,
+                                                     render_state.highscores);
+                            highscores_save_all(render_state.local_highscores,
+                                                render_state.remote_highscores,
+                                                render_state.remote_highscore_count);
                             render_state.pending_score = 0;
                             SDL_AtomicSet(&render_state.game_phase, GAME_MENU);
                             SDL_AtomicSet(&render_state.move_left, 0);

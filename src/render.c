@@ -7,6 +7,24 @@
 #include <stdio.h>
 #include <string.h>
 
+static void draw_highscores_panel(RenderState *state, int panel_x, int start_y) {
+    SDL_Color hs_color = {190, 205, 225, 255};
+    int hs_y = start_y;
+    draw_text(state->renderer, panel_x + 32, hs_y, 3, hs_color, "HIGH SCORES");
+    hs_y += 34;
+    for (int i = 0; i < HIGH_SCORE_COUNT; ++i) {
+        char line[64];
+        HighScore *hs = &state->highscores[i];
+        if (hs->score > 0) {
+            snprintf(line, sizeof(line), "%s  %c  %d", hs->initials, hs->difficulty, hs->score);
+        } else {
+            snprintf(line, sizeof(line), "---  -  0");
+        }
+        draw_text(state->renderer, panel_x + 32, hs_y, 3, hs_color, line);
+        hs_y += 30;
+    }
+}
+
 static int render_thread(void *userdata) {
     RenderState *state = (RenderState *)userdata;
 
@@ -90,6 +108,9 @@ static int render_thread(void *userdata) {
             draw_text(state->renderer, panel_x + 32, base_y, 2, info, buffer);
             base_y += 32;
             draw_text(state->renderer, panel_x + 32, base_y, 2, info, "ENTER TO START");
+
+            int hs_start_y = base_y + 60;
+            draw_highscores_panel(state, panel_x, hs_start_y);
         } else {
             SDL_Color score_color = {220, 220, 235, 255};
             int digit_size = 36;
@@ -109,21 +130,8 @@ static int render_thread(void *userdata) {
             draw_text(state->renderer, panel_x + 32, life_y + 32, 4, level_color, "LEVEL");
             draw_number(state->renderer, panel_x + 180, life_y + 24, 26, level_color, state->level);
 
-            SDL_Color hs_color = {190, 205, 225, 255};
-            int hs_y = life_y + 120;
-            draw_text(state->renderer, panel_x + 32, hs_y, 3, hs_color, "HIGH SCORES");
-            hs_y += 34;
-            for (int i = 0; i < HIGH_SCORE_COUNT; ++i) {
-                char line[64];
-                HighScore *hs = &state->highscores[i];
-                if (hs->score > 0) {
-                    snprintf(line, sizeof(line), "%s  %c  %d", hs->initials, hs->difficulty, hs->score);
-                } else {
-                    snprintf(line, sizeof(line), "---  -  0");
-                }
-                draw_text(state->renderer, panel_x + 32, hs_y, 3, hs_color, line);
-                hs_y += 30;
-            }
+            int hs_start_y = life_y + 120;
+            draw_highscores_panel(state, panel_x, hs_start_y);
         }
 
         if (phase == GAME_MENU) {

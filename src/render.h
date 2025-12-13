@@ -75,6 +75,9 @@ typedef struct RenderState {
     float default_ball_speed;
     float default_paddle_w;
     HighScore highscores[HIGH_SCORE_COUNT];
+    HighScore local_highscores[HIGH_SCORE_COUNT];
+    HighScore remote_highscores[HIGH_SCORE_COUNT];
+    int remote_highscore_count;
     BrickGrid bricks;
 } RenderState;
 

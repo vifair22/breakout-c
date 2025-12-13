@@ -7,6 +7,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
 find_package(SDL2 CONFIG REQUIRED)
+find_package(CURL CONFIG REQUIRED)
 
 add_executable(break-out
     src/main.c
@@ -16,9 +17,10 @@ add_executable(break-out
     src/highscores.c
     src/game.c
     src/ui.c
+    src/score_sync.c
 )
 
-target_link_libraries(break-out PRIVATE SDL2::SDL2 SDL2::SDL2main)
+target_link_libraries(break-out PRIVATE SDL2::SDL2 SDL2::SDL2main CURL::libcurl)
 
 if (WIN32)
     target_link_libraries(break-out PRIVATE psapi)

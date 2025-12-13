@@ -1,24 +1,38 @@
 #include "highscores.h"
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct HighScoreDisk {
     char initials[4];
     int32_t score;
     char difficulty;
-    uint8_t reserved[3]; // keep alignment stable and future-proof
+    char origin;
+    uint8_t reserved[2]; // keep alignment stable and future-proof
 } HighScoreDisk;
 
-typedef struct HighScoreFileHeader {
+typedef struct HighScoreFileHeaderV1 {
     uint32_t magic;
     uint32_t version;
     uint32_t count;
-} HighScoreFileHeader;
+} HighScoreFileHeaderV1;
+
+typedef struct HighScoreFileHeaderV2 {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t local_count;
+    uint32_t remote_count;
+} HighScoreFileHeaderV2;
 
 static const uint32_t HIGH_SCORE_MAGIC = 0x48534352; // "HSCR"
-static const uint32_t HIGH_SCORE_VERSION = 1;
+static const uint32_t HIGH_SCORE_VERSION = 2;
 static const char *HIGH_SCORE_PATH = "highscores.dat";
+
+static char normalize_origin(char origin) {
+    if (origin == HIGH_SCORE_ORIGIN_REMOTE || origin == 'r') return HIGH_SCORE_ORIGIN_REMOTE;
+    return HIGH_SCORE_ORIGIN_LOCAL;
+}
 
 static uint32_t fnv1a32_extend(uint32_t hash, const uint8_t *data, size_t len) {
     for (size_t i = 0; i < len; ++i) {
@@ -28,26 +42,39 @@ static uint32_t fnv1a32_extend(uint32_t hash, const uint8_t *data, size_t len) {
     return hash;
 }
 
-static uint32_t checksum_high_scores(const HighScoreFileHeader *header, const HighScoreDisk *entries) {
+static uint32_t checksum_high_scores_v1(const HighScoreFileHeaderV1 *header, const HighScoreDisk *entries) {
     uint32_t hash = 2166136261u;
     hash = fnv1a32_extend(hash, (const uint8_t *)header, sizeof(*header));
-    hash = fnv1a32_extend(hash, (const uint8_t *)entries, sizeof(HighScoreDisk) * HIGH_SCORE_COUNT);
+    uint32_t count = header->count;
+    if (count > HIGH_SCORE_LOCAL_COUNT) count = HIGH_SCORE_LOCAL_COUNT;
+    hash = fnv1a32_extend(hash, (const uint8_t *)entries, sizeof(HighScoreDisk) * count);
     return hash;
 }
 
-static void convert_to_disk(const HighScore *scores, HighScoreDisk *out_entries) {
-    memset(out_entries, 0, sizeof(HighScoreDisk) * HIGH_SCORE_COUNT);
-    for (int i = 0; i < HIGH_SCORE_COUNT; ++i) {
+static uint32_t checksum_high_scores_v2(const HighScoreFileHeaderV2 *header, const HighScoreDisk *entries) {
+    uint32_t hash = 2166136261u;
+    hash = fnv1a32_extend(hash, (const uint8_t *)header, sizeof(*header));
+    uint32_t total = header->local_count + header->remote_count;
+    if (total > HIGH_SCORE_STORAGE_COUNT) total = HIGH_SCORE_STORAGE_COUNT;
+    hash = fnv1a32_extend(hash, (const uint8_t *)entries, sizeof(HighScoreDisk) * total);
+    return hash;
+}
+
+static void convert_to_disk(const HighScore *scores, uint32_t count, HighScoreDisk *out_entries) {
+    for (uint32_t i = 0; i < count; ++i) {
         const HighScore *src = &scores[i];
         HighScoreDisk *dst = &out_entries[i];
         memcpy(dst->initials, src->initials, sizeof(dst->initials));
         dst->score = (int32_t)src->score;
         dst->difficulty = src->difficulty;
+        dst->origin = normalize_origin(src->origin);
+        dst->reserved[0] = 0;
+        dst->reserved[1] = 0;
     }
 }
 
-static void convert_from_disk(const HighScoreDisk *entries, HighScore *scores, uint32_t count) {
-    uint32_t limit = (count > HIGH_SCORE_COUNT) ? HIGH_SCORE_COUNT : count;
+static void convert_from_disk(const HighScoreDisk *entries, HighScore *scores, uint32_t count, uint32_t max_out) {
+    uint32_t limit = (count > max_out) ? max_out : count;
     for (uint32_t i = 0; i < limit; ++i) {
         const HighScoreDisk *src = &entries[i];
         HighScore *dst = &scores[i];
@@ -55,6 +82,7 @@ static void convert_from_disk(const HighScoreDisk *entries, HighScore *scores, u
         dst->initials[sizeof(dst->initials) - 1] = '\0';
         dst->score = src->score;
         dst->difficulty = src->difficulty;
+        dst->origin = normalize_origin(src->origin);
     }
 }
 
@@ -62,9 +90,10 @@ void highscores_set_defaults(HighScore *scores, const char *default_initials) {
     char a = default_initials && default_initials[0] ? default_initials[0] : '-';
     char b = default_initials && default_initials[1] ? default_initials[1] : '-';
     char c = default_initials && default_initials[2] ? default_initials[2] : '-';
-    for (int i = 0; i < HIGH_SCORE_COUNT; ++i) {
+    for (int i = 0; i < HIGH_SCORE_LOCAL_COUNT; ++i) {
         scores[i].score = 0;
         scores[i].difficulty = '-';
+        scores[i].origin = HIGH_SCORE_ORIGIN_LOCAL;
         scores[i].initials[0] = a;
         scores[i].initials[1] = b;
         scores[i].initials[2] = c;
@@ -73,22 +102,41 @@ void highscores_set_defaults(HighScore *scores, const char *default_initials) {
 }
 
 bool highscores_save(const HighScore *scores) {
-    HighScoreFileHeader header = {
+    return highscores_save_all(scores, NULL, 0);
+}
+
+bool highscores_save_all(const HighScore *local_scores,
+                         const HighScore *remote_scores,
+                         int remote_count) {
+    int remote_clamped = remote_count;
+    if (!remote_scores || remote_clamped < 0) remote_clamped = 0;
+    if (remote_clamped > HIGH_SCORE_REMOTE_COUNT) remote_clamped = HIGH_SCORE_REMOTE_COUNT;
+
+    HighScoreFileHeaderV2 header = {
         .magic = HIGH_SCORE_MAGIC,
         .version = HIGH_SCORE_VERSION,
-        .count = HIGH_SCORE_COUNT,
+        .local_count = HIGH_SCORE_LOCAL_COUNT,
+        .remote_count = (uint32_t)remote_clamped,
     };
 
-    HighScoreDisk entries[HIGH_SCORE_COUNT];
-    convert_to_disk(scores, entries);
-    uint32_t checksum = checksum_high_scores(&header, entries);
+    uint32_t total = header.local_count + header.remote_count;
+    if (total > HIGH_SCORE_STORAGE_COUNT) total = HIGH_SCORE_STORAGE_COUNT;
+
+    HighScoreDisk entries[HIGH_SCORE_STORAGE_COUNT];
+    memset(entries, 0, sizeof(entries));
+    convert_to_disk(local_scores, header.local_count, entries);
+    if (header.remote_count > 0 && remote_scores) {
+        convert_to_disk(remote_scores, header.remote_count, entries + header.local_count);
+    }
+
+    uint32_t checksum = checksum_high_scores_v2(&header, entries);
 
     FILE *f = fopen(HIGH_SCORE_PATH, "wb");
     if (!f) return false;
 
     bool ok = true;
     if (fwrite(&header, sizeof(header), 1, f) != 1) ok = false;
-    if (ok && fwrite(entries, sizeof(entries[0]), HIGH_SCORE_COUNT, f) != HIGH_SCORE_COUNT) ok = false;
+    if (ok && fwrite(entries, sizeof(entries[0]), total, f) != total) ok = false;
     if (ok && fwrite(&checksum, sizeof(checksum), 1, f) != 1) ok = false;
     if (fflush(f) != 0) ok = false;
     fclose(f);
@@ -99,30 +147,206 @@ bool highscores_save(const HighScore *scores) {
 }
 
 bool highscores_load(HighScore *scores) {
+    HighScore remote_dummy[HIGH_SCORE_REMOTE_COUNT];
+    int remote_dummy_count = 0;
+    return highscores_load_all(scores, remote_dummy, &remote_dummy_count);
+}
+
+bool highscores_load_all(HighScore *local_scores,
+                         HighScore *remote_scores,
+                         int *out_remote_count) {
+    if (out_remote_count) *out_remote_count = 0;
     FILE *f = fopen(HIGH_SCORE_PATH, "rb");
     if (!f) return false;
 
-    HighScoreFileHeader header = {0};
-    HighScoreDisk entries[HIGH_SCORE_COUNT];
-    uint32_t file_checksum = 0;
-
+    uint32_t magic = 0;
+    uint32_t version = 0;
     bool ok = true;
-    if (fread(&header, sizeof(header), 1, f) != 1) ok = false;
-    if (ok && header.magic != HIGH_SCORE_MAGIC) ok = false;
-    if (ok && header.version != HIGH_SCORE_VERSION) ok = false;
-    if (ok && header.count == 0) ok = false;
-    if (ok && header.count > HIGH_SCORE_COUNT) ok = false;
-    if (ok && fread(entries, sizeof(entries[0]), HIGH_SCORE_COUNT, f) != HIGH_SCORE_COUNT) ok = false;
+
+    if (fread(&magic, sizeof(magic), 1, f) != 1) ok = false;
+    if (ok && fread(&version, sizeof(version), 1, f) != 1) ok = false;
+    if (ok && magic != HIGH_SCORE_MAGIC) ok = false;
+
+    if (!ok) {
+        fclose(f);
+        return false;
+    }
+
+    if (version == 1) {
+        HighScoreFileHeaderV1 header_v1 = {0};
+        header_v1.magic = magic;
+        header_v1.version = version;
+        if (fread(&header_v1.count, sizeof(header_v1.count), 1, f) != 1) ok = false;
+        if (ok && header_v1.count == 0) ok = false;
+        if (ok && header_v1.count > HIGH_SCORE_LOCAL_COUNT) ok = false;
+
+        HighScoreDisk entries[HIGH_SCORE_LOCAL_COUNT];
+        uint32_t file_checksum = 0;
+        if (ok && fread(entries, sizeof(entries[0]), HIGH_SCORE_LOCAL_COUNT, f) != HIGH_SCORE_LOCAL_COUNT) ok = false;
+        if (ok && fread(&file_checksum, sizeof(file_checksum), 1, f) != 1) ok = false;
+        fclose(f);
+        if (!ok) return false;
+
+        uint32_t calc_checksum = checksum_high_scores_v1(&header_v1, entries);
+        if (calc_checksum != file_checksum) return false;
+
+        if (local_scores) {
+            convert_from_disk(entries, local_scores, header_v1.count, HIGH_SCORE_LOCAL_COUNT);
+        }
+        if (remote_scores && out_remote_count) {
+            *out_remote_count = 0;
+        }
+        return true;
+    }
+
+    if (version != HIGH_SCORE_VERSION) {
+        fclose(f);
+        return false;
+    }
+
+    HighScoreFileHeaderV2 header_v2 = {0};
+    header_v2.magic = magic;
+    header_v2.version = version;
+    if (fread(&header_v2.local_count, sizeof(header_v2.local_count), 1, f) != 1) ok = false;
+    if (ok && fread(&header_v2.remote_count, sizeof(header_v2.remote_count), 1, f) != 1) ok = false;
+    if (ok && header_v2.local_count != HIGH_SCORE_LOCAL_COUNT) ok = false;
+    if (ok && header_v2.remote_count > HIGH_SCORE_REMOTE_COUNT) ok = false;
+
+    uint32_t total = header_v2.local_count + header_v2.remote_count;
+    if (total > HIGH_SCORE_STORAGE_COUNT) ok = false;
+
+    HighScoreDisk entries[HIGH_SCORE_STORAGE_COUNT];
+    uint32_t file_checksum = 0;
+    if (ok && fread(entries, sizeof(entries[0]), total, f) != total) ok = false;
     if (ok && fread(&file_checksum, sizeof(file_checksum), 1, f) != 1) ok = false;
 
     fclose(f);
     if (!ok) return false;
 
-    uint32_t calc_checksum = checksum_high_scores(&header, entries);
+    uint32_t calc_checksum = checksum_high_scores_v2(&header_v2, entries);
     if (calc_checksum != file_checksum) return false;
 
-    convert_from_disk(entries, scores, header.count);
+    if (local_scores) {
+        convert_from_disk(entries, local_scores, header_v2.local_count, HIGH_SCORE_LOCAL_COUNT);
+    }
+    if (remote_scores && out_remote_count) {
+        convert_from_disk(entries + header_v2.local_count,
+                          remote_scores,
+                          header_v2.remote_count,
+                          HIGH_SCORE_REMOTE_COUNT);
+        *out_remote_count = (int)header_v2.remote_count;
+    }
+
     return true;
+}
+
+typedef struct HighScoreMergeEntry {
+    HighScore hs;
+    int source_index;
+    bool is_local;
+} HighScoreMergeEntry;
+
+static int compare_merge_entries(const void *lhs, const void *rhs) {
+    const HighScoreMergeEntry *a = (const HighScoreMergeEntry *)lhs;
+    const HighScoreMergeEntry *b = (const HighScoreMergeEntry *)rhs;
+
+    if (a->hs.score > b->hs.score) return -1;
+    if (a->hs.score < b->hs.score) return 1;
+    if (a->is_local != b->is_local) return a->is_local ? -1 : 1; // prefer local on ties
+    return a->source_index - b->source_index;
+}
+
+static bool highscores_equal(const HighScore *a, const HighScore *b) {
+    if (a->score != b->score) return false;
+    if (a->difficulty != b->difficulty) return false;
+    return strncmp(a->initials, b->initials, sizeof(a->initials)) == 0;
+}
+
+void highscores_build_display(const HighScore *local_scores,
+                              const HighScore *remote_scores,
+                              int remote_count,
+                              HighScore *out_display) {
+    if (!local_scores || !out_display) return;
+
+    HighScoreMergeEntry merged[HIGH_SCORE_STORAGE_COUNT] = {0};
+    int merged_count = 0;
+    bool selected_local[HIGH_SCORE_COUNT] = {false};
+
+    for (int i = 0; i < HIGH_SCORE_COUNT; ++i) {
+        merged[merged_count].hs = local_scores[i];
+        merged[merged_count].hs.origin = normalize_origin(local_scores[i].origin);
+        merged[merged_count].source_index = i;
+        merged[merged_count].is_local = true;
+        merged_count++;
+    }
+
+    int remote_limit = remote_count;
+    if (remote_limit < 0) remote_limit = 0;
+    if (remote_limit > HIGH_SCORE_REMOTE_COUNT) remote_limit = HIGH_SCORE_REMOTE_COUNT;
+    if (!remote_scores) remote_limit = 0;
+    for (int i = 0; i < remote_limit; ++i) {
+        HighScore remote = remote_scores[i];
+        remote.origin = HIGH_SCORE_ORIGIN_REMOTE;
+
+        bool duplicate = false;
+        for (int j = 0; j < merged_count; ++j) {
+            if (highscores_equal(&remote, &merged[j].hs)) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (duplicate) continue;
+
+        merged[merged_count].hs = remote;
+        merged[merged_count].source_index = i;
+        merged[merged_count].is_local = false;
+        merged_count++;
+    }
+
+    qsort(merged, (size_t)merged_count, sizeof(HighScoreMergeEntry), compare_merge_entries);
+
+    HighScoreMergeEntry selection[HIGH_SCORE_COUNT];
+    int selection_count = HIGH_SCORE_COUNT;
+    for (int i = 0; i < selection_count; ++i) {
+        selection[i] = merged[i];
+        if (selection[i].is_local) {
+            selected_local[selection[i].source_index] = true;
+        }
+    }
+
+    int local_in_selection = 0;
+    for (int i = 0; i < selection_count; ++i) {
+        if (selection[i].is_local) local_in_selection++;
+    }
+
+    if (local_in_selection < HIGH_SCORE_MIN_LOCAL_DISPLAY) {
+        HighScoreMergeEntry extra_locals[HIGH_SCORE_COUNT];
+        int extra_local_count = 0;
+        for (int i = 0; i < HIGH_SCORE_COUNT; ++i) {
+            if (selected_local[i]) continue;
+            extra_locals[extra_local_count].hs = local_scores[i];
+            extra_locals[extra_local_count].hs.origin = normalize_origin(local_scores[i].origin);
+            extra_locals[extra_local_count].source_index = i;
+            extra_locals[extra_local_count].is_local = true;
+            extra_local_count++;
+        }
+
+        int extra_idx = 0;
+        for (int sel = selection_count - 1;
+             sel >= 0 && local_in_selection < HIGH_SCORE_MIN_LOCAL_DISPLAY && extra_idx < extra_local_count;
+             --sel) {
+            if (selection[sel].is_local) continue;
+            selection[sel] = extra_locals[extra_idx++];
+            local_in_selection++;
+        }
+    }
+
+    qsort(selection, (size_t)selection_count, sizeof(HighScoreMergeEntry), compare_merge_entries);
+
+    for (int i = 0; i < selection_count; ++i) {
+        out_display[i] = selection[i].hs;
+        out_display[i].origin = normalize_origin(out_display[i].origin);
+    }
 }
 
 void highscores_insert(HighScore *scores, int score, char difficulty, const char *initials) {
@@ -131,14 +355,21 @@ void highscores_insert(HighScore *scores, int score, char difficulty, const char
     entry.initials[sizeof(entry.initials) - 1] = '\0';
     entry.score = score;
     entry.difficulty = difficulty;
+    entry.origin = HIGH_SCORE_ORIGIN_LOCAL;
 
+    bool inserted = false;
     for (int i = 0; i < HIGH_SCORE_COUNT; ++i) {
         if (score > scores[i].score) {
             for (int j = HIGH_SCORE_COUNT - 1; j > i; --j) {
                 scores[j] = scores[j - 1];
             }
             scores[i] = entry;
+            inserted = true;
             break;
         }
+    }
+    if (!inserted) {
+        // Keep the newest local score even if it doesn't beat the board.
+        scores[HIGH_SCORE_COUNT - 1] = entry;
     }
 }
