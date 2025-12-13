@@ -146,7 +146,8 @@ void game_tick(RenderState *state, double dt) {
                 float dx = 0.0f, dy = 0.0f;
                 if (circle_rect_intersect(&state->ball, rx, ry, (float)bricks->cell_w, (float)bricks->cell_h, &dx, &dy)) {
                     bricks->bricks[row][col] = false;
-                    state->score += 10;
+                    state->brick_chain ++;
+                    state->score += 10 * state->brick_chain;
                     float abs_dx = fabsf(dx);
                     float abs_dy = fabsf(dy);
                     if (abs_dx > abs_dy) {
@@ -182,6 +183,7 @@ void game_tick(RenderState *state, double dt) {
         vx = cosf(state->ball.angle_rad) * state->ball.speed;
         vy = sinf(state->ball.angle_rad) * state->ball.speed;
         if (vy > 0.0f) {
+            state->brick_chain = 0;
             float paddle_left = state->paddle_x;
             float paddle_right = state->paddle_x + state->paddle_w;
             float paddle_top = state->paddle_y;
@@ -219,6 +221,7 @@ void game_tick(RenderState *state, double dt) {
             state->ball.angle_rad = normalize_angle(state->ball.angle_rad);
         } else if (state->ball.y > max_y) {
             state->lives--;
+            state->brick_chain = 0;
             if (state->lives <= 0) {
                 state->pending_score = state->score;
                 state->initials_pos = 0;

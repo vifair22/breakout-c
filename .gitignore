@@ -14,3 +14,4 @@ Testing/
 *.sln
 CMakeUserPresets.json
 /.vs/
+highscore.dat

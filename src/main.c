@@ -215,6 +215,7 @@ int main(int argc, char *argv[]) {
         .default_ball_speed = default_ball_speed,
         .default_paddle_w = default_paddle_w,
         .bricks = bricks,
+        .brick_chain = 0,
     };
     render_state.initials_pos = 0;
     render_state.initials_input[0] = 'A';

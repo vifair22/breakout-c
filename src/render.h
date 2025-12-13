@@ -45,6 +45,7 @@ typedef struct RenderState {
     int play_height;
     int panel_width;
     int score;
+    int brick_chain;
     int lives;
     int level;
     float ball_respawn_timer;
