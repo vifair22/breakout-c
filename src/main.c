@@ -220,14 +220,8 @@ int main(int argc, char *argv[]) {
     render_state.initials_input[1] = 'A';
     render_state.initials_input[2] = 'A';
     render_state.initials_input[3] = '\0';
-    for (int i = 0; i < 5; ++i) {
-        render_state.highscores[i].score = 0;
-        render_state.highscores[i].difficulty = '-';
-        render_state.highscores[i].initials[0] = default_initials[0];
-        render_state.highscores[i].initials[1] = default_initials[1];
-        render_state.highscores[i].initials[2] = default_initials[2];
-        render_state.highscores[i].initials[3] = '\0';
-    }
+    highscores_set_defaults(render_state.highscores, default_initials);
+    highscores_load(render_state.highscores);
     reset_ball_and_paddle(&render_state);
 
     SDL_Thread *thread = start_render_thread(&render_state);

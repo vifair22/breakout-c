@@ -13,6 +13,7 @@ add_executable(break-out
     src/render.c
     src/draw.c
     src/perf.c
+    src/highscores.c
 )
 
 target_link_libraries(break-out PRIVATE SDL2::SDL2 SDL2::SDL2main)

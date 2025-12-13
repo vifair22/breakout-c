@@ -201,12 +201,13 @@ void insert_high_score(RenderState *state, int score, const char *initials) {
     entry.score = score;
     entry.difficulty = difficulty_letter(state->current_difficulty);
 
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < HIGH_SCORE_COUNT; ++i) {
         if (score > state->highscores[i].score) {
-            for (int j = 4; j > i; --j) {
+            for (int j = HIGH_SCORE_COUNT - 1; j > i; --j) {
                 state->highscores[j] = state->highscores[j - 1];
             }
             state->highscores[i] = entry;
+            highscores_save(state->highscores);
             return;
         }
     }
@@ -503,7 +504,7 @@ static int render_thread(void *userdata) {
             int hs_y = life_y + 120; // adjust positioning
             draw_text(state->renderer, panel_x + 32, hs_y, 3, hs_color, "HIGH SCORES");
             hs_y += 34;
-            for (int i = 0; i < 5; ++i) {
+            for (int i = 0; i < HIGH_SCORE_COUNT; ++i) {
                 char line[64];
                 HighScore *hs = &state->highscores[i];
                 if (hs->score > 0) {

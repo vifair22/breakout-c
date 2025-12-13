@@ -3,6 +3,7 @@
 #include <SDL.h>
 #include "perf.h"
 #include <stdbool.h>
+#include "highscores.h"
 
 typedef struct Ball {
     float x;
@@ -23,18 +24,14 @@ typedef struct BrickGrid {
     SDL_Color row_colors[8];
 } BrickGrid;
 
-typedef struct HighScore {
-    char initials[4];
-    int score;
-    char difficulty;
-} HighScore;
-
 typedef enum GamePhase {
     GAME_MENU = 0,
     GAME_PLAYING,
     GAME_OVER,
     GAME_CONGRATS,
 } GamePhase;
+
+#define HIGH_SCORE_COUNT 15
 
 typedef struct RenderState {
     SDL_Window *window;
@@ -78,7 +75,7 @@ typedef struct RenderState {
     float menu_paddle_w;
     float default_ball_speed;
     float default_paddle_w;
-    HighScore highscores[5];
+    HighScore highscores[HIGH_SCORE_COUNT];
     BrickGrid bricks;
 } RenderState;
 
