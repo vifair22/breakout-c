@@ -191,9 +191,13 @@ bool score_service_start(ScoreService **out_service) {
 void score_service_stop(ScoreService *svc) {
     if (!svc) return;
 
-    SDL_LockMutex(svc->lifetime_mutex);
-    svc->stopping = 1;
-    SDL_UnlockMutex(svc->lifetime_mutex);
+    if (svc->lifetime_mutex) {
+        SDL_LockMutex(svc->lifetime_mutex);
+        svc->stopping = 1;
+        SDL_UnlockMutex(svc->lifetime_mutex);
+    } else {
+        svc->stopping = 1;
+    }
 
     if (svc->thread) {
         if (SDL_AtomicGet(&svc->running)) {
@@ -203,17 +207,19 @@ void score_service_stop(ScoreService *svc) {
         SDL_WaitThread(svc->thread, NULL);
     }
 
-    SDL_LockMutex(svc->lifetime_mutex);
-    while (svc->sync_refs > 0) {
-        SDL_CondWait(svc->lifetime_cond, svc->lifetime_mutex);
+    if (svc->lifetime_mutex && svc->lifetime_cond) {
+        SDL_LockMutex(svc->lifetime_mutex);
+        while (svc->sync_refs > 0) {
+            SDL_CondWait(svc->lifetime_cond, svc->lifetime_mutex);
+        }
+        SDL_UnlockMutex(svc->lifetime_mutex);
     }
-    SDL_UnlockMutex(svc->lifetime_mutex);
 
     if (svc->queue_mutex) SDL_DestroyMutex(svc->queue_mutex);
     if (svc->queue_cond) SDL_DestroyCond(svc->queue_cond);
     if (svc->data_mutex) SDL_DestroyMutex(svc->data_mutex);
-    if (svc->lifetime_mutex) SDL_DestroyMutex(svc->lifetime_mutex);
     if (svc->lifetime_cond) SDL_DestroyCond(svc->lifetime_cond);
+    if (svc->lifetime_mutex) SDL_DestroyMutex(svc->lifetime_mutex);
     SDL_free(svc);
 }
 
