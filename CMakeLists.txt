@@ -29,6 +29,12 @@ add_executable(break-out
 
 target_link_libraries(break-out PRIVATE SDL2::SDL2 SDL2::SDL2main CURL::libcurl)
 
+# Link libm explicitly on Linux to satisfy lroundf and similar symbols; other
+# platforms already get these from their C runtime.
+if (UNIX AND NOT APPLE)
+    target_link_libraries(break-out PRIVATE m)
+endif()
+
 if (WIN32)
     target_link_libraries(break-out PRIVATE psapi)
 endif()

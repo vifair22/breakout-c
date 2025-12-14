@@ -85,6 +85,10 @@ int main(int argc, char *argv[]) {
         renderer = SDL_CreateRenderer(window, -1, renderer_flags);
     }
     if (!renderer) {
+        renderer_flags = SDL_RENDERER_SOFTWARE;
+        renderer = SDL_CreateRenderer(window, -1, renderer_flags);
+    }
+    if (!renderer) {
         SDL_Log("Failed to create renderer: %s", SDL_GetError());
         SDL_DestroyWindow(window);
         SDL_Quit();
@@ -103,6 +107,8 @@ int main(int argc, char *argv[]) {
             vsync_enabled = true;
         }
     }
+
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 
     float target_frame_seconds = 1.0f / 60.0f;
     int display_index = SDL_GetWindowDisplayIndex(window);
@@ -166,7 +172,6 @@ int main(int argc, char *argv[]) {
     ScoreService *score_service = NULL;
     if (!score_service_start(&score_service)) {
         SDL_Log("Failed to start score service");
-        SDL_DestroyRenderer(renderer);
         SDL_DestroyWindow(window);
         SDL_Quit();
         return 1;
@@ -208,15 +213,6 @@ int main(int argc, char *argv[]) {
         .brick_chain = 0,
         .remote_highscore_count = 0,
     };
-    render_state.state_mutex = SDL_CreateMutex();
-    if (!render_state.state_mutex) {
-        SDL_Log("Failed to create render state mutex: %s", SDL_GetError());
-        score_service_stop(score_service);
-        SDL_DestroyRenderer(renderer);
-        SDL_DestroyWindow(window);
-        SDL_Quit();
-        return 1;
-    }
     render_state.initials_pos = 0;
     render_state.initials_input[0] = '?';
     render_state.initials_input[1] = '?';
@@ -228,37 +224,35 @@ int main(int argc, char *argv[]) {
     render_state.paddle_y = render_state.play_y + render_state.play_height - render_state.paddle_h - 12.0f;
     game_reset_ball_on_paddle(&render_state);
 
-    render_state.title_event_type = SDL_RegisterEvents(1);
-    if (render_state.title_event_type == (Uint32)-1) {
-        render_state.title_event_type = 0;
-        SDL_Log("Failed to register title event");
-    }
+    SDL_AtomicSet(&render_state.running, 1);
+    SDL_AtomicSet(&render_state.show_overlay, 0);
+    SDL_AtomicSet(&render_state.move_left, 0);
+    SDL_AtomicSet(&render_state.move_right, 0);
+    SDL_AtomicSet(&render_state.game_phase, GAME_MENU);
+    SDL_AtomicSet(&render_state.menu_selection, 1);
+    SDL_AtomicSet(&render_state.pause_selection, 0);
 
-    SDL_Thread *thread = start_render_thread(&render_state);
-    if (!thread) {
-        SDL_Log("Failed to create render thread: %s", SDL_GetError());
-        SDL_DestroyMutex(render_state.state_mutex);
-        score_service_stop(score_service);
-        SDL_DestroyRenderer(renderer);
-        SDL_DestroyWindow(window);
-        SDL_Quit();
-        return 1;
-    }
+    Uint64 perf_freq = SDL_GetPerformanceFrequency();
+    Uint64 fps_timer_counter = SDL_GetPerformanceCounter();
+    Uint64 frame_counter = 0;
+    float last_fps = 0.0f;
+    Uint64 last_counter = fps_timer_counter;
+    char title_buffer[128];
+    PerfSample perf_sample = {0};
+    PerfContext perf_ctx;
+    perf_init(&perf_ctx, SDL_GetCPUCount());
 
     bool running = true;
     SDL_Event event;
     while (running && SDL_AtomicGet(&render_state.running)) {
+        Uint64 now_counter = SDL_GetPerformanceCounter();
+        double dt = (double)(now_counter - last_counter) / (double)perf_freq;
+        last_counter = now_counter;
+
         if (SDL_WaitEventTimeout(&event, 1)) {
             do {
-                SDL_LockMutex(render_state.state_mutex);
                 GamePhase phase = (GamePhase)SDL_AtomicGet(&render_state.game_phase);
-                if (render_state.title_event_type != 0 && event.type == render_state.title_event_type) {
-                    const char *title = (const char *)event.user.data1;
-                    if (title) {
-                        SDL_SetWindowTitle(render_state.window, title);
-                        SDL_free((void *)title);
-                    }
-                } else if (event.type == SDL_QUIT) {
+                if (event.type == SDL_QUIT) {
                     running = false;
                     SDL_AtomicSet(&render_state.running, 0);
                 } else if (event.type == SDL_KEYDOWN) {
@@ -396,15 +390,88 @@ int main(int argc, char *argv[]) {
                         }
                     }
                 }
-                SDL_UnlockMutex(render_state.state_mutex);
             } while (SDL_PollEvent(&event));
+        }
+
+        game_tick(&render_state, dt);
+        if (render_state.scores) {
+            score_service_copy_display(render_state.scores,
+                                       render_state.highscores,
+                                       &render_state.remote_highscore_count);
+        }
+
+        render_draw(&render_state);
+
+        bool vsync_on = render_state.vsync_enabled;
+        if (!vsync_on && render_state.target_frame_seconds > 0.0f) {
+            for (;;) {
+                Uint64 cap_counter = SDL_GetPerformanceCounter();
+                double elapsed = (double)(cap_counter - now_counter) / (double)perf_freq;
+                double remaining = (double)render_state.target_frame_seconds - elapsed;
+                if (remaining <= 0.0) {
+                    break;
+                }
+                if (remaining > 0.0025) {
+                    SDL_Delay(1);
+                } else {
+                    while (remaining > 0.0) {
+                        cap_counter = SDL_GetPerformanceCounter();
+                        remaining = (double)render_state.target_frame_seconds -
+                                    (double)(cap_counter - now_counter) / (double)perf_freq;
+                    }
+                    break;
+                }
+            }
+        }
+
+        ++frame_counter;
+        double elapsed_sec = (double)(now_counter - fps_timer_counter) / (double)perf_freq;
+        if (elapsed_sec >= 1.0) {
+            last_fps = (float)((double)frame_counter / elapsed_sec);
+            frame_counter = 0;
+            fps_timer_counter = now_counter;
+            perf_sample.fps = last_fps;
+            float avg_frame_ms = (last_fps > 0.0f) ? (1000.0f / last_fps) : 0.0f;
+            perf_sample.frame_ms = avg_frame_ms;
+            perf_sample_cpu_mem(&perf_ctx, &perf_sample);
+
+            int show_overlay = SDL_AtomicGet(&render_state.show_overlay);
+            if (show_overlay) {
+                char cpu_buf[16] = "cpu:?";
+                char mem_buf[24] = "mem:?";
+                char target_buf[24];
+
+                if (perf_sample.cpu_percent >= 0.0f) {
+                    snprintf(cpu_buf, sizeof(cpu_buf), "CPU: %.1f%%", perf_sample.cpu_percent);
+                }
+                if (perf_sample.mem_mb >= 0.0f) {
+                    snprintf(mem_buf, sizeof(mem_buf), "Mem: %.1f MB", perf_sample.mem_mb);
+                }
+                if (render_state.target_frame_seconds > 0.0f) {
+                    int target_hz = (int)lroundf(1.0f / (float)render_state.target_frame_seconds);
+                    snprintf(target_buf, sizeof(target_buf), "Target: %d", target_hz);
+                } else {
+                    snprintf(target_buf, sizeof(target_buf), "Target: uncapped");
+                }
+                snprintf(title_buffer, sizeof(title_buffer),
+                         "%s | FPS: %.1f | Frame(avg): %.2f ms | %s | %s | %s",
+                         render_state.window_title,
+                         perf_sample.fps,
+                         perf_sample.frame_ms,
+                         cpu_buf,
+                         mem_buf,
+                         target_buf);
+                SDL_SetWindowTitle(render_state.window, title_buffer);
+            } else {
+                snprintf(title_buffer, sizeof(title_buffer), "%s - FPS: %.1f", render_state.window_title, last_fps);
+                SDL_SetWindowTitle(render_state.window, title_buffer);
+            }
         }
     }
 
-    SDL_WaitThread(thread, NULL);
-    SDL_DestroyMutex(render_state.state_mutex);
-
-    SDL_DestroyRenderer(renderer);
+    if (render_state.renderer) {
+        SDL_DestroyRenderer(render_state.renderer);
+    }
     SDL_DestroyWindow(window);
     score_service_stop(score_service);
     audio_shutdown();

@@ -105,7 +105,7 @@ typedef struct RenderState {
     } particles[256];
     int particle_count;
     BrickGrid bricks;
-    SDL_mutex *state_mutex;
 } RenderState;
 
-SDL_Thread *start_render_thread(RenderState *state);
+// Draw the current frame based on the render state.
+void render_draw(RenderState *state);
