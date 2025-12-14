@@ -6,9 +6,11 @@
 #include <psapi.h>
 #endif
 
+#if defined(_WIN32)
 static unsigned long long filetime_to_ull(const FILETIME *ft) {
     return (((unsigned long long)ft->dwHighDateTime) << 32) | ft->dwLowDateTime;
 }
+#endif
 
 void perf_init(PerfContext *ctx, int cpu_count) {
     ctx->last_proc_time_100ns = 0;

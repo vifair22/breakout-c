@@ -232,6 +232,12 @@ int main(int argc, char *argv[]) {
     render_state.paddle_y = render_state.play_y + render_state.play_height - render_state.paddle_h - 12.0f;
     game_reset_ball_on_paddle(&render_state);
 
+    render_state.title_event_type = SDL_RegisterEvents(1);
+    if (render_state.title_event_type == (Uint32)-1) {
+        render_state.title_event_type = 0;
+        SDL_Log("Failed to register title event");
+    }
+
     SDL_Thread *thread = start_render_thread(&render_state);
     if (!thread) {
         SDL_Log("Failed to create render thread: %s", SDL_GetError());
@@ -250,7 +256,13 @@ int main(int argc, char *argv[]) {
             do {
                 SDL_LockMutex(render_state.state_mutex);
                 GamePhase phase = (GamePhase)SDL_AtomicGet(&render_state.game_phase);
-                if (event.type == SDL_QUIT) {
+                if (render_state.title_event_type != 0 && event.type == render_state.title_event_type) {
+                    const char *title = (const char *)event.user.data1;
+                    if (title) {
+                        SDL_SetWindowTitle(render_state.window, title);
+                        SDL_free((void *)title);
+                    }
+                } else if (event.type == SDL_QUIT) {
                     running = false;
                     SDL_AtomicSet(&render_state.running, 0);
                 } else if (event.type == SDL_KEYDOWN) {

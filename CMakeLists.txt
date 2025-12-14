@@ -7,7 +7,12 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
 find_package(SDL2 CONFIG REQUIRED)
-find_package(CURL CONFIG REQUIRED)
+
+if (WIN32)
+    find_package(CURL CONFIG REQUIRED)
+else()
+    find_package(CURL REQUIRED)
+endif()
 
 add_executable(break-out
     src/main.c

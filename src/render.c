@@ -12,6 +12,23 @@ static const SDL_Color kPanelBg = {28, 28, 40, 255};
 static const SDL_Color kPanelLine = {70, 70, 90, 255};
 static const SDL_Color kPaddleColor = {160, 200, 255, 255};
 
+static void dispatch_window_title(RenderState *state, const char *title) {
+#if defined(__APPLE__)
+    if (state->title_event_type != 0) {
+        char *copy = SDL_strdup(title);
+        if (copy) {
+            SDL_Event ev;
+            SDL_zero(ev);
+            ev.type = state->title_event_type;
+            ev.user.data1 = copy;
+            SDL_PushEvent(&ev);
+        }
+    }
+#else
+    SDL_SetWindowTitle(state->window, title);
+#endif
+}
+
 static void draw_particles(RenderState *state) {
     SDL_Color pc = {255, 235, 120, 255};
     Uint32 ticks = SDL_GetTicks();
@@ -277,10 +294,10 @@ static int render_thread(void *userdata) {
                          mem_buf,
                          target_buf,
                          present_buf);
-                SDL_SetWindowTitle(state->window, title_buffer);
+                dispatch_window_title(state, title_buffer);
             } else {
                 snprintf(title_buffer, sizeof(title_buffer), "%s - FPS: %.1f", state->window_title, last_fps);
-                SDL_SetWindowTitle(state->window, title_buffer);
+                dispatch_window_title(state, title_buffer);
             }
         }
     }

@@ -85,6 +85,7 @@ typedef struct RenderState {
     SDL_atomic_t show_overlay;
     SDL_atomic_t game_phase;
     SDL_atomic_t menu_selection;
+    Uint32 title_event_type; // custom SDL event for main-thread window title updates
     int menu_difficulty; // 0=easy,1=medium,2=hard
     int current_difficulty;
     float menu_ball_speed;
