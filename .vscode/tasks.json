@@ -17,8 +17,8 @@
           "-NoProfile",
           "-ExecutionPolicy",
           "Bypass",
-          "-Command",
-          "$cfg=$env:CONFIG; if (-not $cfg) { $cfg='Debug' }; if (!(Test-Path 'build/CMakeCache.txt')) { cmake -S . -B build }; cmake --build build --config $cfg"
+          "-File",
+          "${workspaceFolder}/build_win.ps1"
         ],
         "options": {
           "env": {
