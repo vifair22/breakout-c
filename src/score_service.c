@@ -116,21 +116,28 @@ static void handle_insert_local(ScoreService *svc, const ScoreEvent *evt) {
 }
 
 static void handle_set_remote(ScoreService *svc, const ScoreEvent *evt) {
-    int count = evt->remote_count;
-    if (count < 0) count = 0;
-    if (count > HIGH_SCORE_REMOTE_COUNT) count = HIGH_SCORE_REMOTE_COUNT;
-    svc->remote_count = count;
-    for (int i = 0; i < HIGH_SCORE_REMOTE_COUNT; ++i) {
-        if (i < count) {
-            svc->remote[i] = evt->remote[i];
-            svc->remote[i].origin = HIGH_SCORE_ORIGIN_REMOTE;
-        } else {
-            svc->remote[i].score = 0;
-            svc->remote[i].difficulty = '-';
-            svc->remote[i].origin = HIGH_SCORE_ORIGIN_REMOTE;
-            svc->remote[i].initials[0] = svc->remote[i].initials[1] = svc->remote[i].initials[2] = '-';
-            svc->remote[i].initials[3] = '\0';
+    int requested = evt->remote_count;
+    if (requested < 0) requested = 0;
+    if (requested > HIGH_SCORE_REMOTE_COUNT) requested = HIGH_SCORE_REMOTE_COUNT;
+
+    int unique_count = 0;
+    for (int i = 0; i < requested && unique_count < HIGH_SCORE_REMOTE_COUNT; ++i) {
+        HighScore hs = evt->remote[i];
+        hs.origin = HIGH_SCORE_ORIGIN_REMOTE;
+        if (hs.score <= 0) continue;
+        if (highscores_contains(svc->remote, unique_count, &hs)) {
+            continue; // discard duplicate triplets
         }
+        svc->remote[unique_count++] = hs;
+    }
+    svc->remote_count = unique_count;
+
+    for (int i = unique_count; i < HIGH_SCORE_REMOTE_COUNT; ++i) {
+        svc->remote[i].score = 0;
+        svc->remote[i].difficulty = '-';
+        svc->remote[i].origin = HIGH_SCORE_ORIGIN_REMOTE;
+        svc->remote[i].initials[0] = svc->remote[i].initials[1] = svc->remote[i].initials[2] = '-';
+        svc->remote[i].initials[3] = '\0';
     }
     build_display(svc);
     highscores_save_all(svc->local, svc->remote, svc->remote_count);

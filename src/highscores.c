@@ -256,10 +256,21 @@ static int compare_merge_entries(const void *lhs, const void *rhs) {
     return a->source_index - b->source_index;
 }
 
-static bool highscores_equal(const HighScore *a, const HighScore *b) {
+bool highscores_equal(const HighScore *a, const HighScore *b) {
     if (a->score != b->score) return false;
     if (a->difficulty != b->difficulty) return false;
     return strncmp(a->initials, b->initials, sizeof(a->initials)) == 0;
+}
+
+bool highscores_contains(const HighScore *scores, int count, const HighScore *entry) {
+    if (!scores || !entry) return false;
+    if (count < 0) count = 0;
+    for (int i = 0; i < count; ++i) {
+        if (highscores_equal(&scores[i], entry)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void highscores_build_display(const HighScore *local_scores,
@@ -356,6 +367,10 @@ void highscores_insert(HighScore *scores, int score, char difficulty, const char
     entry.score = score;
     entry.difficulty = difficulty;
     entry.origin = HIGH_SCORE_ORIGIN_LOCAL;
+
+    if (highscores_contains(scores, HIGH_SCORE_COUNT, &entry)) {
+        return; // already have this exact score/initials/difficulty triplet
+    }
 
     bool inserted = false;
     for (int i = 0; i < HIGH_SCORE_COUNT; ++i) {

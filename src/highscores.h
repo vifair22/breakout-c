@@ -31,3 +31,5 @@ void highscores_build_display(const HighScore *local_scores,
                               const HighScore *remote_scores,
                               int remote_count,
                               HighScore *out_display);
+bool highscores_equal(const HighScore *a, const HighScore *b);
+bool highscores_contains(const HighScore *scores, int count, const HighScore *entry);
