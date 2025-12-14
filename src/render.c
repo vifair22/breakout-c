@@ -264,36 +264,19 @@ static int render_thread(void *userdata) {
                 if (perf_sample.mem_mb >= 0.0f) {
                     snprintf(mem_buf, sizeof(mem_buf), "Mem: %.1f MB", perf_sample.mem_mb);
                 }
-                int vsync_on_now = state->vsync_enabled ? 1 : 0;
-                bool manual_cap = (!vsync_on_now) && (state->target_frame_seconds > 0.0f);
-                int cap_hz = vsync_on_now ? target_hz : (manual_cap ? target_hz : 0);
-                if (cap_hz > 0) {
-                    snprintf(target_buf, sizeof(target_buf), "Target: %d", cap_hz);
+                if (target_hz > 0) {
+                    snprintf(target_buf, sizeof(target_buf), "Target: %d", target_hz);
                 } else {
                     snprintf(target_buf, sizeof(target_buf), "Target: uncapped");
                 }
-
-                char present_buf[32];
-                if (vsync_on_now && !state->vsync_supported) {
-                    snprintf(present_buf, sizeof(present_buf), "VSync (locked)");
-                } else if (vsync_on_now) {
-                    snprintf(present_buf, sizeof(present_buf), "VSync");
-                } else {
-                    if (manual_cap && cap_hz > 0) {
-                        snprintf(present_buf, sizeof(present_buf), "Cap ~%dHz", cap_hz);
-                    } else {
-                        snprintf(present_buf, sizeof(present_buf), "Uncapped");
-                    }
-                }
                 snprintf(title_buffer, sizeof(title_buffer),
-                         "%s | FPS: %.1f | Frame(avg): %.2f ms | %s | %s | %s | GPU: %s",
+                         "%s | FPS: %.1f | Frame(avg): %.2f ms | %s | %s | %s",
                          state->window_title,
                          perf_sample.fps,
                          perf_sample.frame_ms,
                          cpu_buf,
                          mem_buf,
-                         target_buf,
-                         present_buf);
+                         target_buf);
                 dispatch_window_title(state, title_buffer);
             } else {
                 snprintf(title_buffer, sizeof(title_buffer), "%s - FPS: %.1f", state->window_title, last_fps);

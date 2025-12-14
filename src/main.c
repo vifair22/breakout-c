@@ -92,18 +92,15 @@ int main(int argc, char *argv[]) {
     }
 
     bool vsync_enabled = false;
-    bool vsync_supported = false; // whether the driver lets us change vsync at runtime
 #if SDL_VERSION_ATLEAST(2, 0, 18)
     if (SDL_RenderSetVSync(renderer, 1) == 0) {
         vsync_enabled = true;
-        vsync_supported = true;
     }
 #endif
     if (!vsync_enabled) {
         SDL_RendererInfo info;
         if (SDL_GetRendererInfo(renderer, &info) == 0 && (info.flags & SDL_RENDERER_PRESENTVSYNC)) {
             vsync_enabled = true;
-            vsync_supported = true;
         }
     }
 
@@ -197,7 +194,6 @@ int main(int argc, char *argv[]) {
         .congrats_timer = 0.0f,
         .pending_score = 0,
         .target_frame_seconds = target_frame_seconds,
-        .vsync_supported = vsync_supported,
         .vsync_enabled = vsync_enabled,
         .paddle_w = difficulty_paddle_w[1],
         .paddle_h = paddle_h,

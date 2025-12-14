@@ -72,7 +72,6 @@ typedef struct RenderState {
     char initials_input[4];
     int initials_pos;
     float target_frame_seconds;
-    bool vsync_supported;
     bool vsync_enabled;
     float paddle_x;
     float paddle_y;
