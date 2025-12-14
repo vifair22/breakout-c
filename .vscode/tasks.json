@@ -19,7 +19,12 @@
           "Bypass",
           "-Command",
           "$cfg=$env:CONFIG; if (-not $cfg) { $cfg='Debug' }; if (!(Test-Path 'build/CMakeCache.txt')) { cmake -S . -B build }; cmake --build build --config $cfg"
-        ]
+        ],
+        "options": {
+          "env": {
+            "CONFIG": "Debug"
+          }
+        }
       },
       "linux": {
         "command": "./build_unix.sh",

@@ -7,6 +7,9 @@
       "request": "launch",
       "program": "${workspaceFolder}\\build\\Debug\\break-out.exe",
       "cwd": "${workspaceFolder}",
+      "env": {
+        "CONFIG": "Debug"
+      },
       "environment": [
         {
           "name": "PATH",
