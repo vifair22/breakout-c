@@ -19,6 +19,7 @@ add_executable(break-out
     src/ui.c
     src/audio.c
     src/score_sync.c
+    src/score_service.c
 )
 
 target_link_libraries(break-out PRIVATE SDL2::SDL2 SDL2::SDL2main CURL::libcurl)

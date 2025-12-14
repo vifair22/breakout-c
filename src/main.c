@@ -4,6 +4,7 @@
 #include "render.h"
 #include "game.h"
 #include "audio.h"
+#include "score_service.h"
 #include "score_sync.h"
 
 #ifdef _WIN32
@@ -164,11 +165,20 @@ int main(int argc, char *argv[]) {
     game_reset_bricks(&bricks);
 
     const float difficulty_paddle_w[3] = {180.0f, 120.0f, 90.0f};
-    const char *default_initials = "---";
+
+    ScoreService *score_service = NULL;
+    if (!score_service_start(&score_service)) {
+        SDL_Log("Failed to start score service");
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
 
     RenderState render_state = {
         .window = window,
         .renderer = renderer,
+        .scores = score_service,
         .ball = ball,
         .window_title = window_title,
         .window_width = window_width,
@@ -208,19 +218,8 @@ int main(int argc, char *argv[]) {
     render_state.initials_input[2] = '?';
     render_state.initials_input[3] = '\0';
     render_state.particle_count = 0;
-    highscores_set_defaults(render_state.local_highscores, default_initials);
-    highscores_set_defaults(render_state.remote_highscores, default_initials);
-    for (int i = 0; i < HIGH_SCORE_COUNT; ++i) {
-        render_state.remote_highscores[i].origin = HIGH_SCORE_ORIGIN_REMOTE;
-    }
-    highscores_load_all(render_state.local_highscores,
-                        render_state.remote_highscores,
-                        &render_state.remote_highscore_count);
-    highscores_build_display(render_state.local_highscores,
-                             render_state.remote_highscores,
-                             render_state.remote_highscore_count,
-                             render_state.highscores);
-    score_sync_start(&render_state);
+    score_service_copy_display(score_service, render_state.highscores, &render_state.remote_highscore_count);
+    score_sync_start(score_service);
     render_state.paddle_y = render_state.play_y + render_state.play_height - render_state.paddle_h - 12.0f;
     game_reset_ball_on_paddle(&render_state);
 
@@ -359,14 +358,15 @@ int main(int argc, char *argv[]) {
                         } else if (key == SDLK_RETURN || key == SDLK_SPACE) {
                             int final_score = (render_state.pending_score > 0) ? render_state.pending_score : render_state.score;
                             char diff = game_difficulty_letter(render_state.current_difficulty);
-                            highscores_insert(render_state.local_highscores, final_score, diff, render_state.initials_input);
-                            highscores_build_display(render_state.local_highscores,
-                                                     render_state.remote_highscores,
-                                                     render_state.remote_highscore_count,
-                                                     render_state.highscores);
-                            highscores_save_all(render_state.local_highscores,
-                                                render_state.remote_highscores,
-                                                render_state.remote_highscore_count);
+                            score_service_submit_local(score_service,
+                                                       final_score,
+                                                       diff,
+                                                       render_state.initials_input,
+                                                       true);
+                            score_service_copy_display(score_service,
+                                                       render_state.highscores,
+                                                       &render_state.remote_highscore_count);
+                            score_sync_start(score_service);
                             render_state.pending_score = 0;
                             SDL_AtomicSet(&render_state.game_phase, GAME_MENU);
                             SDL_AtomicSet(&render_state.menu_selection, 1);
@@ -393,6 +393,7 @@ int main(int argc, char *argv[]) {
 
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
+    score_service_stop(score_service);
     audio_shutdown();
     SDL_Quit();
     return 0;

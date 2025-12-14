@@ -1,5 +1,4 @@
 #include "score_sync.h"
-#include "highscores.h"
 #include <SDL.h>
 #include <curl/curl.h>
 #include <ctype.h>
@@ -153,8 +152,8 @@ static CURL *curl_setup_common(const char *url) {
     return curl;
 }
 
-static bool fetch_remote_scores(RenderState *state) {
-    if (!state) return false;
+static bool fetch_remote_scores(ScoreService *service) {
+    if (!service) return false;
 
     CURL *curl = curl_setup_common(SCORE_SERVICE_URL);
     if (!curl) return false;
@@ -184,32 +183,8 @@ static bool fetch_remote_scores(RenderState *state) {
         }
 
         int parsed_count = parse_remote_scores_json(buf.data, parsed, HIGH_SCORE_REMOTE_COUNT);
-        state->remote_highscore_count = parsed_count > 0 ? parsed_count : 0;
-
-        for (int i = 0; i < HIGH_SCORE_REMOTE_COUNT; ++i) {
-            if (i < state->remote_highscore_count) {
-                state->remote_highscores[i] = parsed[i];
-            } else {
-                state->remote_highscores[i].score = 0;
-                state->remote_highscores[i].difficulty = '-';
-                state->remote_highscores[i].initials[0] = state->remote_highscores[i].initials[1] = state->remote_highscores[i].initials[2] = '-';
-                state->remote_highscores[i].initials[3] = '\0';
-                state->remote_highscores[i].origin = HIGH_SCORE_ORIGIN_REMOTE;
-            }
-        }
-
-        if (state->remote_highscore_count > 0) {
-            highscores_build_display(state->local_highscores,
-                                     state->remote_highscores,
-                                     state->remote_highscore_count,
-                                     state->highscores);
-            highscores_save_all(state->local_highscores,
-                                state->remote_highscores,
-                                state->remote_highscore_count);
-            SDL_Log("score_sync: updated remote scores (count=%d)", state->remote_highscore_count);
-        } else {
-            SDL_Log("score_sync: no remote scores parsed");
-        }
+        score_service_submit_remote(service, parsed, parsed_count, true);
+        SDL_Log("score_sync: updated remote scores (count=%d)", parsed_count);
     } else if (res == CURLE_OK) {
         SDL_Log("score_sync: GET /scores returned HTTP %ld", http_code);
     }
@@ -219,13 +194,20 @@ static bool fetch_remote_scores(RenderState *state) {
     return ok;
 }
 
-static bool append_local_scores_json(const RenderState *state, Buffer *buf) {
-    if (!state || !buf) return false;
+static bool append_local_scores_json(ScoreService *service, Buffer *buf) {
+    if (!service || !buf) return false;
+
+    HighScore locals[HIGH_SCORE_LOCAL_COUNT];
+    int local_count = 0;
+    if (!score_service_copy_local(service, locals, &local_count)) return false;
 
     if (!buffer_appendf(buf, "[")) return false;
     bool first = true;
-    for (int i = 0; i < HIGH_SCORE_LOCAL_COUNT; ++i) {
-        const HighScore *hs = &state->local_highscores[i];
+    int limit = local_count;
+    if (limit < 0) limit = 0;
+    if (limit > HIGH_SCORE_LOCAL_COUNT) limit = HIGH_SCORE_LOCAL_COUNT;
+    for (int i = 0; i < limit; ++i) {
+        const HighScore *hs = &locals[i];
         if (hs->score <= 0) continue;
         if (!first && !buffer_appendf(buf, ",")) return false;
         if (!buffer_appendf(buf, "{\"initial\":\"%s\",\"difficulty\":\"%c\",\"score\":%d}",
@@ -240,14 +222,14 @@ static bool append_local_scores_json(const RenderState *state, Buffer *buf) {
     return buf->size > 2; // should contain at least [] and something inside
 }
 
-static void post_local_scores(const RenderState *state) {
-    if (!state) return;
+static void post_local_scores(ScoreService *service) {
+    if (!service) return;
 
     Buffer payload = {0};
     buffer_init(&payload, 256);
     if (!payload.data) return;
 
-    if (!append_local_scores_json(state, &payload)) {
+    if (!append_local_scores_json(service, &payload)) {
         buffer_free(&payload);
         return;
     }
@@ -281,25 +263,29 @@ static void post_local_scores(const RenderState *state) {
 }
 
 static int score_sync_thread(void *userdata) {
-    RenderState *state = (RenderState *)userdata;
-    if (!state) return 0;
-
-    bool fetched = fetch_remote_scores(state);
-    if (fetched) {
-        post_local_scores(state);
+    ScoreService *service = (ScoreService *)userdata;
+    if (!service) return 0;
+    if (!score_service_sync_acquire(service)) {
+        return 0;
     }
+
+    bool fetched = fetch_remote_scores(service);
+    if (fetched) {
+        post_local_scores(service);
+    }
+    score_service_sync_release(service);
     return 0;
 }
 
-void score_sync_start(RenderState *state) {
-    if (!state) return;
+void score_sync_start(ScoreService *service) {
+    if (!service) return;
     static int curl_initialized = 0;
     if (!curl_initialized) {
         if (curl_global_init(CURL_GLOBAL_DEFAULT) == 0) {
             curl_initialized = 1;
         }
     }
-    SDL_Thread *t = SDL_CreateThread(score_sync_thread, "score_sync", state);
+    SDL_Thread *t = SDL_CreateThread(score_sync_thread, "score_sync", service);
     if (t) {
         SDL_DetachThread(t);
     }

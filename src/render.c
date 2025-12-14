@@ -90,6 +90,12 @@ static int render_thread(void *userdata) {
         game_tick(state, dt);
         GamePhase phase = (GamePhase)SDL_AtomicGet(&state->game_phase);
 
+        if (state->scores) {
+            score_service_copy_display(state->scores,
+                                       state->highscores,
+                                       &state->remote_highscore_count);
+        }
+
         SDL_SetRenderDrawColor(state->renderer, 16, 16, 26, 255);
         SDL_RenderClear(state->renderer);
 

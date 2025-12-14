@@ -4,6 +4,7 @@
 #include "perf.h"
 #include <stdbool.h>
 #include "highscores.h"
+#include "score_service.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -49,6 +50,7 @@ typedef enum GamePhase {
 typedef struct RenderState {
     SDL_Window *window;
     SDL_Renderer *renderer;
+    ScoreService *scores;
     Ball ball;
     const char *window_title;
     int window_width;
