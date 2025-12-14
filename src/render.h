@@ -20,6 +20,7 @@ typedef struct BrickGrid {
     int cell_w;
     int cell_h;
     int top;
+    int brick_count;
     bool bricks[8][14];
     SDL_Color row_colors[8];
 } BrickGrid;

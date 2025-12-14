@@ -30,15 +30,6 @@ static int circle_rect_intersect(const Ball *ball, float rx, float ry, float rw,
     return 0;
 }
 
-static bool any_bricks_remaining(const BrickGrid *bricks) {
-    for (int row = 0; row < bricks->rows; ++row) {
-        for (int col = 0; col < bricks->cols; ++col) {
-            if (bricks->bricks[row][col]) return true;
-        }
-    }
-    return false;
-}
-
 void game_reset_ball_on_paddle(RenderState *state) {
     state->paddle_x = (float)state->play_x + ((float)state->play_width - state->paddle_w) * 0.5f;
     state->ball.x = state->paddle_x + state->paddle_w * 0.5f;
@@ -47,6 +38,7 @@ void game_reset_ball_on_paddle(RenderState *state) {
 }
 
 void game_reset_bricks(BrickGrid *bricks) {
+    bricks->brick_count = bricks->rows * bricks->cols;
     for (int row = 0; row < bricks->rows; ++row) {
         for (int col = 0; col < bricks->cols; ++col) {
             bricks->bricks[row][col] = true;
@@ -54,36 +46,33 @@ void game_reset_bricks(BrickGrid *bricks) {
     }
 }
 
-static void spawn_brick_particles(RenderState *state, float cx, float cy) {
+static void spawn_particles(RenderState *state,
+                            int count,
+                            float cx,
+                            float cy,
+                            float speed_min,
+                            float speed_range,
+                            float life) {
     const int max_particles = (int)(sizeof(state->particles) / sizeof(state->particles[0]));
-    int count = 6;
     for (int i = 0; i < count && state->particle_count < max_particles; ++i) {
         float angle = ((float)rand() / (float)RAND_MAX) * (float)(2.0 * M_PI);
-        float speed = 120.0f + 160.0f * ((float)rand() / (float)RAND_MAX);
+        float speed = speed_min + speed_range * ((float)rand() / (float)RAND_MAX);
         int idx = state->particle_count++;
         state->particles[idx].x = cx;
         state->particles[idx].y = cy;
         state->particles[idx].vx = cosf(angle) * speed;
         state->particles[idx].vy = sinf(angle) * speed;
-        state->particles[idx].life = 0.4f;
+        state->particles[idx].life = life;
         state->particles[idx].life0 = state->particles[idx].life;
     }
 }
 
+static void spawn_brick_particles(RenderState *state, float cx, float cy) {
+    spawn_particles(state, 6, cx, cy, 120.0f, 160.0f, 0.4f);
+}
+
 static void spawn_ball_explosion(RenderState *state, float cx, float cy) {
-    const int max_particles = (int)(sizeof(state->particles) / sizeof(state->particles[0]));
-    int count = 20;
-    for (int i = 0; i < count && state->particle_count < max_particles; ++i) {
-        float angle = ((float)rand() / (float)RAND_MAX) * (float)(2.0 * M_PI);
-        float speed = 180.0f + 220.0f * ((float)rand() / (float)RAND_MAX);
-        int idx = state->particle_count++;
-        state->particles[idx].x = cx;
-        state->particles[idx].y = cy;
-        state->particles[idx].vx = cosf(angle) * speed;
-        state->particles[idx].vy = sinf(angle) * speed;
-        state->particles[idx].life = 0.5f;
-        state->particles[idx].life0 = state->particles[idx].life;
-    }
+    spawn_particles(state, 20, cx, cy, 180.0f, 220.0f, 0.5f);
 }
 
 static void update_particles(RenderState *state, float fdt) {
@@ -265,38 +254,64 @@ void game_tick(RenderState *state, double dt) {
             state->ball.x += vx * sub_dt;
             state->ball.y += vy * sub_dt;
 
-            // Brick collisions.
+            // Brick collisions (scan only cells that overlap the ball's bounds).
             bool brick_hit = false;
-            for (int row = 0; row < bricks->rows && !brick_hit; ++row) {
-                for (int col = 0; col < bricks->cols; ++col) {
-                    if (!bricks->bricks[row][col]) continue;
-                    float rx = (float)state->play_x + col * bricks->cell_w;
-                    float ry = (float)bricks->top + row * bricks->cell_h;
-                    float dx = 0.0f, dy = 0.0f;
-                    if (circle_rect_intersect(&state->ball, rx, ry, (float)bricks->cell_w, (float)bricks->cell_h, &dx, &dy)) {
-                        bricks->bricks[row][col] = false;
-                        state->brick_chain ++;
-                        state->score += 10 * state->brick_chain;
-                        float cx = rx + bricks->cell_w * 0.5f;
-                        float cy = ry + bricks->cell_h * 0.5f;
-                        spawn_brick_particles(state, cx, cy);
-                        float abs_dx = fabsf(dx);
-                        float abs_dy = fabsf(dy);
-                        if (abs_dx > abs_dy) {
-                            float penetration = state->ball.radius - abs_dx;
-                            state->ball.x += (dx > 0.0f ? 1.0f : -1.0f) * penetration;
-                            state->ball.angle_rad = M_PI - state->ball.angle_rad;
-                        } else {
-                            float penetration = state->ball.radius - abs_dy;
-                            state->ball.y += (dy > 0.0f ? 1.0f : -1.0f) * penetration;
-                            state->ball.angle_rad = -state->ball.angle_rad;
+            float ball_left = state->ball.x - state->ball.radius;
+            float ball_right = state->ball.x + state->ball.radius;
+            float ball_top = state->ball.y - state->ball.radius;
+            float ball_bottom = state->ball.y + state->ball.radius;
+            float bricks_left = (float)state->play_x;
+            float bricks_right = bricks_left + bricks->cols * bricks->cell_w;
+            float bricks_top = (float)bricks->top;
+            float bricks_bottom = bricks_top + bricks->rows * bricks->cell_h;
+            if (ball_bottom >= bricks_top && ball_top <= bricks_bottom &&
+                ball_right >= bricks_left && ball_left <= bricks_right) {
+                int col_min = (int)floorf((ball_left - bricks_left) / bricks->cell_w);
+                int col_max = (int)floorf((ball_right - bricks_left) / bricks->cell_w);
+                int row_min = (int)floorf((ball_top - bricks_top) / bricks->cell_h);
+                int row_max = (int)floorf((ball_bottom - bricks_top) / bricks->cell_h);
+                if (col_min < 0) col_min = 0;
+                if (row_min < 0) row_min = 0;
+                if (col_max >= bricks->cols) col_max = bricks->cols - 1;
+                if (row_max >= bricks->rows) row_max = bricks->rows - 1;
+
+                for (int row = row_min; row <= row_max && !brick_hit; ++row) {
+                    for (int col = col_min; col <= col_max; ++col) {
+                        if (!bricks->bricks[row][col]) continue;
+                        float rx = bricks_left + col * bricks->cell_w;
+                        float ry = bricks_top + row * bricks->cell_h;
+                        float dx = 0.0f, dy = 0.0f;
+                        if (circle_rect_intersect(&state->ball, rx, ry, (float)bricks->cell_w, (float)bricks->cell_h, &dx, &dy)) {
+                            bricks->bricks[row][col] = false;
+                            if (bricks->brick_count > 0) bricks->brick_count--;
+                            state->brick_chain++;
+                            state->score += 10 * state->brick_chain;
+                            float cx = rx + bricks->cell_w * 0.5f;
+                            float cy = ry + bricks->cell_h * 0.5f;
+                            spawn_brick_particles(state, cx, cy);
+                            float abs_dx = fabsf(dx);
+                            float abs_dy = fabsf(dy);
+                            float pen_x = state->ball.radius - abs_dx;
+                            float pen_y = state->ball.radius - abs_dy;
+                            // Reflect on the axis with the shallower penetration; if tied, reflect both to avoid tunneling through corners.
+                            if (pen_x < pen_y) {
+                                state->ball.x += (dx > 0.0f ? 1.0f : -1.0f) * pen_x;
+                                state->ball.angle_rad = M_PI - state->ball.angle_rad;
+                            } else if (pen_y < pen_x) {
+                                state->ball.y += (dy > 0.0f ? 1.0f : -1.0f) * pen_y;
+                                state->ball.angle_rad = -state->ball.angle_rad;
+                            } else {
+                                state->ball.x += (dx > 0.0f ? 1.0f : -1.0f) * pen_x;
+                                state->ball.y += (dy > 0.0f ? 1.0f : -1.0f) * pen_y;
+                                state->ball.angle_rad = normalize_angle(state->ball.angle_rad + (float)M_PI);
+                            }
+                            state->ball.angle_rad = normalize_angle(state->ball.angle_rad);
+                            brick_hit = true;
+                            if (bricks->brick_count <= 0) {
+                                level_cleared = true;
+                            }
+                            break;
                         }
-                        state->ball.angle_rad = normalize_angle(state->ball.angle_rad);
-                        brick_hit = true;
-                        if (!any_bricks_remaining(bricks)) {
-                            level_cleared = true;
-                        }
-                        break;
                     }
                 }
             }

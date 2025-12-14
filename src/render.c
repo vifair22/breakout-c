@@ -226,7 +226,7 @@ static int render_thread(void *userdata) {
                 if (perf_sample.mem_mb >= 0.0f) {
                     snprintf(mem_buf, sizeof(mem_buf), "Mem: %.1f MB", perf_sample.mem_mb);
                 }
-                int cap_hz = state->vsync_enabled ? target_hz : target_hz;
+                int cap_hz = (target_frame_seconds > 0.0f) ? target_hz : 0;
 
                 if (cap_hz > 0) {
                     snprintf(target_buf, sizeof(target_buf), "Target: %d", cap_hz);
