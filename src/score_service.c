@@ -53,6 +53,15 @@ static void load_or_default(ScoreService *svc) {
     build_display(svc);
 }
 
+static bool service_accepting_events(ScoreService *svc) {
+    if (!svc) return false;
+    SDL_LockMutex(svc->lifetime_mutex);
+    int stopping = svc->stopping;
+    SDL_UnlockMutex(svc->lifetime_mutex);
+    if (stopping) return false;
+    return SDL_AtomicGet(&svc->running) != 0;
+}
+
 static bool enqueue_event(ScoreService *svc, const ScoreEvent *evt, bool wait) {
     SDL_sem *sem = NULL;
     ScoreEvent copy = *evt;
@@ -253,7 +262,7 @@ bool score_service_submit_local(ScoreService *svc,
                                 char difficulty,
                                 const char *initials,
                                 bool wait) {
-    if (!svc) return false;
+    if (!svc || !service_accepting_events(svc)) return false;
     ScoreEvent evt = {.type = SCORE_EVT_INSERT_LOCAL, .score = score, .difficulty = difficulty, .done = NULL};
     memset(evt.initials, 0, sizeof(evt.initials));
     if (initials) {
@@ -266,7 +275,7 @@ bool score_service_submit_remote(ScoreService *svc,
                                  const HighScore *remote,
                                  int remote_count,
                                  bool wait) {
-    if (!svc) return false;
+    if (!svc || !service_accepting_events(svc)) return false;
     ScoreEvent evt = {.type = SCORE_EVT_SET_REMOTE, .remote_count = remote_count, .done = NULL};
     for (int i = 0; i < HIGH_SCORE_REMOTE_COUNT; ++i) {
         if (remote && i < remote_count) {

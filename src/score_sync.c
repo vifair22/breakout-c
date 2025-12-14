@@ -262,12 +262,12 @@ static void post_local_scores(ScoreService *service) {
     buffer_free(&payload);
 }
 
+static SDL_SpinLock curl_init_lock = 0;
+static SDL_atomic_t curl_initialized;
+
 static int score_sync_thread(void *userdata) {
     ScoreService *service = (ScoreService *)userdata;
     if (!service) return 0;
-    if (!score_service_sync_acquire(service)) {
-        return 0;
-    }
 
     bool fetched = fetch_remote_scores(service);
     if (fetched) {
@@ -279,14 +279,24 @@ static int score_sync_thread(void *userdata) {
 
 void score_sync_start(ScoreService *service) {
     if (!service) return;
-    static int curl_initialized = 0;
-    if (!curl_initialized) {
-        if (curl_global_init(CURL_GLOBAL_DEFAULT) == 0) {
-            curl_initialized = 1;
-        }
+    if (!score_service_sync_acquire(service)) {
+        return;
     }
+
+    if (!SDL_AtomicGet(&curl_initialized)) {
+        SDL_AtomicLock(&curl_init_lock);
+        if (!SDL_AtomicGet(&curl_initialized)) {
+            if (curl_global_init(CURL_GLOBAL_DEFAULT) == 0) {
+                SDL_AtomicSet(&curl_initialized, 1);
+            }
+        }
+        SDL_AtomicUnlock(&curl_init_lock);
+    }
+
     SDL_Thread *t = SDL_CreateThread(score_sync_thread, "score_sync", service);
     if (t) {
         SDL_DetachThread(t);
+    } else {
+        score_service_sync_release(service);
     }
 }
