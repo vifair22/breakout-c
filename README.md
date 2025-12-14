@@ -21,6 +21,11 @@ Arcade-style breakout prototype in C + SDL2 with particles, multi-level bricks, 
   cmake --build build --config Debug
   ```
   If you use a single-config generator like Ninja, drop `--config Debug` and run `./build/break-out.exe`. With MSVC multi-config, the binary lands in `build/Debug/break-out.exe`.
+- Release build (MSVC multi-config):
+  ```powershell
+  cmake --build build --config Release
+  ```
+  The Release exe is at `build/Release/break-out.exe`.
 
 ## Build (Linux)
 - Install deps (Debian/Ubuntu example):

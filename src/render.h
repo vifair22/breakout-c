@@ -96,7 +96,7 @@ typedef struct RenderState {
     HighScore remote_highscores[HIGH_SCORE_COUNT];
     int remote_highscore_count;
     SDL_atomic_t pause_selection; // 0=resume,1=quit
-    // Simple particle system for effects.
+    // Particle system for effects.
     struct {
         float x, y;
         float vx, vy;

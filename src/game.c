@@ -316,7 +316,6 @@ void game_tick(RenderState *state, double dt) {
             }
 
             if (level_cleared) {
-                game_reset_ball_on_paddle(state);
                 state->ball_respawn_timer = state->ball_respawn_delay;
                 state->congrats_timer = 3.0f;
                 SDL_AtomicSet(&state->move_left, 0);

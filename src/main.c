@@ -314,15 +314,16 @@ int main(int argc, char *argv[]) {
                         }
                         SDL_AtomicSet(&render_state.menu_selection, selection);
                     } else if (phase == GAME_PLAYING) {
+#ifdef DEBUG
                         if (key == SDLK_F6) {
                             // Debug: skip to next level.
-                            game_reset_ball_on_paddle(&render_state);
                             render_state.ball_respawn_timer = render_state.ball_respawn_delay;
                             render_state.congrats_timer = 3.0f;
                             SDL_AtomicSet(&render_state.move_left, 0);
                             SDL_AtomicSet(&render_state.move_right, 0);
                             SDL_AtomicSet(&render_state.game_phase, GAME_CONGRATS);
                         }
+#endif
                         if (key == SDLK_a || key == SDLK_LEFT) {
                             SDL_AtomicSet(&render_state.move_left, 1);
                         }
