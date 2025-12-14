@@ -12,7 +12,7 @@ static void draw_particles(RenderState *state) {
     SDL_Color pc = kPalette.yellow_hi;
     Uint32 ticks = SDL_GetTicks();
     const float two_pi = 6.2831853f;
-    const float flicker_hz = 2.5f; // slower shimmer
+    const float flicker_hz = 2.25f; // slower shimmer
     const int base_size = 3;
     for (int i = 0; i < state->particle_count; ++i) {
         // Brightness flicker: phase each particle differently for a subtle fireworks shimmer.
