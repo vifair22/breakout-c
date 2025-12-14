@@ -13,8 +13,30 @@
           "value": "C:\\Users\\vifair\\vcpkg\\installed\\x64-windows\\bin;${env:PATH}"
         }
       ],
-      "preLaunchTask": "build break-out (cmake preset)",
+      "preLaunchTask": "build break-out (cmake)",
       "console": "integratedTerminal",
+      "stopAtEntry": false
+    },
+    {
+      "name": "Debug break-out (gdb)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build-unix/break-out",
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "build break-out (cmake)",
+      "MIMode": "gdb",
+      "externalConsole": false,
+      "stopAtEntry": false
+    },
+    {
+      "name": "Debug break-out (lldb)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build-unix/break-out",
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "build break-out (cmake)",
+      "MIMode": "lldb",
+      "externalConsole": false,
       "stopAtEntry": false
     }
   ]
