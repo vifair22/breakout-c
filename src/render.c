@@ -3,17 +3,13 @@
 #include "perf.h"
 #include "game.h"
 #include "ui.h"
+#include "palette.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
-static const SDL_Color kPlayColor = {22, 22, 32, 255};
-static const SDL_Color kPanelBg = {28, 28, 40, 255};
-static const SDL_Color kPanelLine = {70, 70, 90, 255};
-static const SDL_Color kPaddleColor = {160, 200, 255, 255};
-
 static void draw_particles(RenderState *state) {
-    SDL_Color pc = {255, 235, 120, 255};
+    SDL_Color pc = kPalette.yellow_hi;
     Uint32 ticks = SDL_GetTicks();
     const float two_pi = 6.2831853f;
     const float flicker_hz = 2.5f; // slower shimmer
@@ -44,7 +40,7 @@ static void draw_particles(RenderState *state) {
 }
 
 static void draw_highscores_panel(RenderState *state, int panel_x, int start_y) {
-    SDL_Color hs_color = {190, 205, 225, 255};
+    SDL_Color hs_color = kPalette.gray;
     int hs_y = start_y;
     draw_text(state->renderer, panel_x + 32, hs_y, 3, hs_color, "HIGH SCORES");
     hs_y += 34;
@@ -66,10 +62,12 @@ void render_draw(RenderState *state) {
 
     GamePhase phase = (GamePhase)SDL_AtomicGet(&state->game_phase);
 
-    SDL_SetRenderDrawColor(state->renderer, 16, 16, 26, 255);
+    SDL_Color clear = kPalette.black;
+    SDL_SetRenderDrawColor(state->renderer, clear.r, clear.g, clear.b, clear.a);
     SDL_RenderClear(state->renderer);
 
-    SDL_SetRenderDrawColor(state->renderer, kPlayColor.r, kPlayColor.g, kPlayColor.b, kPlayColor.a);
+    SDL_Color play_color = kPalette.black;
+    SDL_SetRenderDrawColor(state->renderer, play_color.r, play_color.g, play_color.b, play_color.a);
     draw_filled_rect(state->renderer, state->play_x, state->play_y, state->play_width, state->play_height);
 
     if (phase != GAME_MENU) {
@@ -89,7 +87,8 @@ void render_draw(RenderState *state) {
             }
         }
 
-        SDL_SetRenderDrawColor(state->renderer, kPaddleColor.r, kPaddleColor.g, kPaddleColor.b, kPaddleColor.a);
+        SDL_Color paddle_color = kPalette.blue_hi;
+        SDL_SetRenderDrawColor(state->renderer, paddle_color.r, paddle_color.g, paddle_color.b, paddle_color.a);
         draw_filled_rect(state->renderer, (int32_t)state->paddle_x, (int32_t)state->paddle_y, (int32_t)state->paddle_w, (int32_t)state->paddle_h);
 
         // Hide the ball once the game is over; draw for active/paused/congrats states.
@@ -102,14 +101,16 @@ void render_draw(RenderState *state) {
 
     int panel_x = state->play_x + state->play_width + state->play_margin;
     int panel_w = state->panel_width;
-    SDL_SetRenderDrawColor(state->renderer, kPanelBg.r, kPanelBg.g, kPanelBg.b, kPanelBg.a);
+    SDL_Color panel_bg = kPalette.charcoal;
+    SDL_SetRenderDrawColor(state->renderer, panel_bg.r, panel_bg.g, panel_bg.b, panel_bg.a);
     draw_filled_rect(state->renderer, panel_x, 0, panel_w, state->window_height);
 
-    SDL_SetRenderDrawColor(state->renderer, kPanelLine.r, kPanelLine.g, kPanelLine.b, kPanelLine.a);
+    SDL_Color panel_line = kPalette.gray;
+    SDL_SetRenderDrawColor(state->renderer, panel_line.r, panel_line.g, panel_line.b, panel_line.a);
     SDL_RenderDrawLine(state->renderer, panel_x, 0, panel_x, state->window_height);
 
     if (phase == GAME_MENU) {
-        SDL_Color info = {200, 210, 225, 255};
+        SDL_Color info = kPalette.gray;
         int base_y = 40;
         draw_text(state->renderer, panel_x + 32, base_y, 2, info, "DIFFICULTY");
         char buffer[64];
@@ -125,13 +126,13 @@ void render_draw(RenderState *state) {
         int hs_start_y = base_y + 60;
         draw_highscores_panel(state, panel_x, hs_start_y);
     } else {
-        SDL_Color score_color = {220, 220, 235, 255};
+        SDL_Color score_color = kPalette.white;
         int digit_size = 36;
         int score_x = panel_x + 32;
         int score_y = 40;
         draw_number(state->renderer, score_x, score_y, digit_size, score_color, state->score);
 
-        SDL_Color life_color = {255, 120, 120, 255};
+        SDL_Color life_color = kPalette.red_hi;
         int life_start_x = panel_x + 40;
         int life_y = score_y + digit_size * 2 + 32;
         int life_spacing = 32;
@@ -139,7 +140,7 @@ void render_draw(RenderState *state) {
         for (int i = 0; i < state->lives; ++i) {
             draw_filled_circle(state->renderer, life_start_x + i * life_spacing, life_y, life_radius);
         }
-        SDL_Color level_color = {180, 210, 255, 255};
+        SDL_Color level_color = kPalette.indigo_hi;
         draw_text(state->renderer, panel_x + 32, life_y + 32, 4, level_color, "LEVEL");
         draw_number(state->renderer, panel_x + 180, life_y + 24, 26, level_color, state->level);
 

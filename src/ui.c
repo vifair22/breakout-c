@@ -1,6 +1,7 @@
 #include "ui.h"
 #include "render.h"
 #include "draw.h"
+#include "palette.h"
 #include <SDL.h>
 #include <stdio.h>
 #include <string.h>
@@ -76,11 +77,11 @@ void draw_menu_ui(RenderState *state) {
     SDL_Renderer *r = state->renderer;
     SDL_Rect menu_rect = modal_rect(state, 220);
 
-    SDL_Color glass = {24, 26, 38, 220};
-    SDL_Color border = {70, 90, 140, 255};
+    SDL_Color glass = {kPalette.black.r, kPalette.black.g, kPalette.black.b, 220};
+    SDL_Color border = kPalette.gray;
     draw_modal(r, menu_rect, glass, border);
 
-    SDL_Color title = {210, 230, 255, 255};
+    SDL_Color title = kPalette.white;
     draw_text(r, menu_rect.x + 24, menu_rect.y + 18, 3, title, "BREAK OUT");
     draw_text(r, menu_rect.x + 24, menu_rect.y + 60, 2, title, "SELECT DIFFICULTY");
 
@@ -90,9 +91,9 @@ void draw_menu_ui(RenderState *state) {
     int option_w = menu_rect.w - 48;
     SDL_Rect option_rect = {menu_rect.x + 24, menu_rect.y + 90, option_w, 44};
 
-    SDL_Color option_bg = {38, 42, 56, 255};
-    SDL_Color option_bg_active = {62, 82, 122, 255};
-    SDL_Color option_fg = {210, 220, 235, 255};
+    SDL_Color option_bg = kPalette.charcoal;
+    SDL_Color option_bg_active = kPalette.gray;
+    SDL_Color option_fg = kPalette.white;
 
     char buffer[64];
     static const char *diff_names[] = {"EASY", "MEDIUM", "HARD"};
@@ -110,8 +111,8 @@ void draw_menu_ui(RenderState *state) {
                 true);
 
     option_rect.y += option_rect.h + 16;
-    SDL_Color start_bg = {82, 120, 90, 255};
-    SDL_Color start_bg_active = {96, 150, 110, 255};
+    SDL_Color start_bg = kPalette.green_lo;
+    SDL_Color start_bg_active = kPalette.green_hi;
     draw_option(r,
                 option_rect,
                 start_bg,
@@ -122,7 +123,7 @@ void draw_menu_ui(RenderState *state) {
                 "START",
                 start_blink_on);
 
-    SDL_Color hint = {180, 190, 205, 255};
+    SDL_Color hint = kPalette.gray;
     int hint_x = menu_rect.x + (menu_rect.w - 395) / 2;
     draw_text(r, hint_x, menu_rect.y + menu_rect.h + 22, 2, hint, "ARROWS TO ADJUST   ENTER TO START");
 }
@@ -130,16 +131,16 @@ void draw_menu_ui(RenderState *state) {
 void draw_game_over_ui(RenderState *state) {
     SDL_Renderer *r = state->renderer;
     Uint32 ticks = SDL_GetTicks();
-    draw_overlay(state, (SDL_Color){8, 8, 12, 170});
+    draw_overlay(state, (SDL_Color){kPalette.black.r, kPalette.black.g, kPalette.black.b, 170});
     SDL_Rect box = modal_rect(state, 220);
 
-    SDL_Color bg = {30, 32, 44, 240};
-    SDL_Color border = {110, 70, 70, 255};
+    SDL_Color bg = (SDL_Color){kPalette.charcoal.r, kPalette.charcoal.g, kPalette.charcoal.b, 240};
+    SDL_Color border = kPalette.red_lo;
     draw_modal(r, box, bg, border);
 
-    SDL_Color title = {230, 120, 120, 255};
+    SDL_Color title = kPalette.red_hi;
     draw_text_centered(r, box.x, box.y + 16, box.w, 40, 3, title, "GAME OVER");
-    SDL_Color info = {210, 230, 255, 255};
+    SDL_Color info = kPalette.white;
     char score_buf[64];
     snprintf(score_buf, sizeof(score_buf), "SCORE: %d", state->score);
     draw_text(r, box.x + 28, box.y + 74, 2, info, score_buf);
@@ -159,9 +160,10 @@ void draw_game_over_ui(RenderState *state) {
     draw_text(r, box.x + 28, box.y + 108, 2, info, "ENTER INITIALS:");
     draw_text(r, box.x + 280, box.y + 108, 2, info, initials_buf);
 
-    SDL_Color btn_bg = {70, 96, 140, 255};
+    SDL_Color btn_bg = kPalette.green_lo;
     bool show_submit = true;
     if (state->initials_pos >= 3) {
+        btn_bg = kPalette.green_hi;
         show_submit = blink_on;
     }
     SDL_Rect submit_rect = {box.x + 24, box.y + box.h - 70, box.w - 48, 40};
@@ -171,13 +173,13 @@ void draw_game_over_ui(RenderState *state) {
 void draw_congrats_ui(RenderState *state) {
     SDL_Renderer *r = state->renderer;
     Uint32 ticks = SDL_GetTicks();
-    draw_overlay(state, (SDL_Color){10, 16, 18, 200});
+    draw_overlay(state, (SDL_Color){kPalette.black.r, kPalette.black.g, kPalette.black.b, 200});
     SDL_Rect box = modal_rect(state, 220);
 
-    SDL_Color bg = {30, 58, 64, 240};
-    SDL_Color border = {60, 140, 150, 255};
-    SDL_Color title = {200, 245, 255, 255};
-    SDL_Color info = {180, 220, 225, 255};
+    SDL_Color bg = (SDL_Color){kPalette.charcoal.r, kPalette.charcoal.g, kPalette.charcoal.b, 240};
+    SDL_Color border = kPalette.blue_lo;
+    SDL_Color title = kPalette.indigo_hi;
+    SDL_Color info = kPalette.gray;
 
     draw_modal(r, box, bg, border);
 
@@ -193,15 +195,15 @@ void draw_congrats_ui(RenderState *state) {
 void draw_pause_ui(RenderState *state) {
     SDL_Renderer *r = state->renderer;
     Uint32 ticks = SDL_GetTicks();
-    draw_overlay(state, (SDL_Color){8, 8, 12, 190});
+    draw_overlay(state, (SDL_Color){kPalette.black.r, kPalette.black.g, kPalette.black.b, 190});
     SDL_Rect box = modal_rect(state, 220);
 
-    SDL_Color glass = {24, 26, 38, 230};     // menu glass tone
-    SDL_Color border = {70, 90, 140, 255};
-    SDL_Color title = {210, 230, 255, 255};
-    SDL_Color info = {190, 205, 225, 255};
-    SDL_Color option_bg = {38, 42, 56, 255};
-    SDL_Color option_bg_active = {62, 82, 122, 255};
+    SDL_Color glass = (SDL_Color){kPalette.black.r, kPalette.black.g, kPalette.black.b, 230};     // menu glass tone
+    SDL_Color border = kPalette.gray;
+    SDL_Color title = kPalette.white;
+    SDL_Color info = kPalette.white;
+    SDL_Color option_bg = kPalette.charcoal;
+    SDL_Color option_bg_active = kPalette.gray;
 
     draw_modal(r, box, glass, border);
 
@@ -222,8 +224,8 @@ void draw_pause_ui(RenderState *state) {
                 (selection != 0) || blink_on);
 
     option_rect.y += option_rect.h + 16;
-    SDL_Color quit_bg = {110, 70, 70, 255};
-    SDL_Color quit_bg_active = {140, 90, 90, 255};
+    SDL_Color quit_bg = kPalette.red_lo;
+    SDL_Color quit_bg_active = kPalette.red_hi;
     draw_option(r,
                 option_rect,
                 quit_bg,

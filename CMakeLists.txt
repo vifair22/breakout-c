@@ -25,6 +25,7 @@ add_executable(break-out
     src/audio.c
     src/score_sync.c
     src/score_service.c
+    src/palette.c
 )
 
 target_compile_definitions(break-out PRIVATE $<$<CONFIG:Debug>:DEBUG>)

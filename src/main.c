@@ -6,6 +6,7 @@
 #include "audio.h"
 #include "score_service.h"
 #include "score_sync.h"
+#include "palette.h"
 
 #ifdef _WIN32
 #ifndef SDL_HINT_WINDOWS_TIMER_RESOLUTION
@@ -133,7 +134,7 @@ int main(int argc, char *argv[]) {
         .radius = ball_radius,
         .speed = default_ball_speed,
         .angle_rad = (float)(M_PI / 4.0), // 45 degrees
-        .color = {255, 80, 64, 255},
+        .color = kPalette.red_hi,
     };
 
     const int brick_cols = 14;
@@ -149,10 +150,10 @@ int main(int argc, char *argv[]) {
     bricks.cell_h = brick_cell_h;
     bricks.top = brick_top;
 
-    SDL_Color yellow = {255, 220, 70, 255};
-    SDL_Color green = {120, 210, 120, 255};
-    SDL_Color orange = {255, 170, 92, 255};
-    SDL_Color red = {230, 80, 80, 255};
+    SDL_Color yellow = kPalette.yellow_hi;
+    SDL_Color green = kPalette.green_hi;
+    SDL_Color orange = kPalette.orange_hi;
+    SDL_Color red = kPalette.red_hi;
 
     for (int row = 0; row < brick_rows; ++row) {
         SDL_Color row_color = yellow;
