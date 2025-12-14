@@ -273,7 +273,7 @@ int main(int argc, char *argv[]) {
                             render_state.initials_input[0] = '?';
                             render_state.initials_input[1] = '?';
                             render_state.initials_input[2] = '?';
-                            render_state.initials_input[3] = '\\0';
+                            render_state.initials_input[3] = '\0';
                         } else if (phase == GAME_CONGRATS) {
                             // Do nothing; wait for level transition.
                         } else {

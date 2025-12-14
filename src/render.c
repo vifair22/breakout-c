@@ -283,7 +283,6 @@ static int render_thread(void *userdata) {
                 SDL_SetWindowTitle(state->window, title_buffer);
             }
         }
-        SDL_UnlockMutex(state_mutex);
     }
 
     return 0;
