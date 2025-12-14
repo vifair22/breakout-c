@@ -5,6 +5,10 @@
 #include <stdbool.h>
 #include "highscores.h"
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 typedef struct Ball {
     float x;
     float y;
@@ -24,6 +28,15 @@ typedef struct BrickGrid {
     bool bricks[8][14];
     SDL_Color row_colors[8];
 } BrickGrid;
+
+static inline SDL_Rect brick_rect(const BrickGrid *grid, int col, int row, int play_x) {
+    SDL_Rect r = {
+        play_x + col * grid->cell_w,
+        grid->top + row * grid->cell_h,
+        grid->cell_w,
+        grid->cell_h};
+    return r;
+}
 
 typedef enum GamePhase {
     GAME_MENU = 0,

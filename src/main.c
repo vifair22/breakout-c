@@ -6,10 +6,6 @@
 #include "audio.h"
 #include "score_sync.h"
 
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
-
 #ifdef _WIN32
 #ifndef SDL_HINT_WINDOWS_TIMER_RESOLUTION
 #define SDL_HINT_WINDOWS_TIMER_RESOLUTION "SDL_WINDOWS_TIMER_RESOLUTION"

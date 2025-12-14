@@ -5,10 +5,6 @@
 #include <SDL.h>
 #include <stdlib.h>
 
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
-
 static float normalize_angle(float angle_rad) {
     const float two_pi = (float)(2.0 * M_PI);
     while (angle_rad < 0.0f) angle_rad += two_pi;
@@ -256,6 +252,7 @@ void game_tick(RenderState *state, double dt) {
 
             // Brick collisions (scan only cells that overlap the ball's bounds).
             bool brick_hit = false;
+            bool angle_changed = false;
             float ball_left = state->ball.x - state->ball.radius;
             float ball_right = state->ball.x + state->ball.radius;
             float ball_top = state->ball.y - state->ball.radius;
@@ -278,16 +275,17 @@ void game_tick(RenderState *state, double dt) {
                 for (int row = row_min; row <= row_max && !brick_hit; ++row) {
                     for (int col = col_min; col <= col_max; ++col) {
                         if (!bricks->bricks[row][col]) continue;
-                        float rx = bricks_left + col * bricks->cell_w;
-                        float ry = bricks_top + row * bricks->cell_h;
+                        SDL_Rect brick_r = brick_rect(bricks, col, row, state->play_x);
+                        float rx = (float)brick_r.x;
+                        float ry = (float)brick_r.y;
                         float dx = 0.0f, dy = 0.0f;
-                        if (circle_rect_intersect(&state->ball, rx, ry, (float)bricks->cell_w, (float)bricks->cell_h, &dx, &dy)) {
+                        if (circle_rect_intersect(&state->ball, rx, ry, (float)brick_r.w, (float)brick_r.h, &dx, &dy)) {
                             bricks->bricks[row][col] = false;
                             if (bricks->brick_count > 0) bricks->brick_count--;
                             state->brick_chain++;
                             state->score += 10 * state->brick_chain;
-                            float cx = rx + bricks->cell_w * 0.5f;
-                            float cy = ry + bricks->cell_h * 0.5f;
+                            float cx = rx + brick_r.w * 0.5f;
+                            float cy = ry + brick_r.h * 0.5f;
                             spawn_brick_particles(state, cx, cy);
                             float abs_dx = fabsf(dx);
                             float abs_dy = fabsf(dy);
@@ -306,6 +304,7 @@ void game_tick(RenderState *state, double dt) {
                                 state->ball.angle_rad = normalize_angle(state->ball.angle_rad + (float)M_PI);
                             }
                             state->ball.angle_rad = normalize_angle(state->ball.angle_rad);
+                            angle_changed = true;
                             brick_hit = true;
                             if (bricks->brick_count <= 0) {
                                 level_cleared = true;
@@ -327,8 +326,10 @@ void game_tick(RenderState *state, double dt) {
             }
 
             // Paddle bounce (only when moving downward).
-            vx = cosf(state->ball.angle_rad) * state->ball.speed;
-            vy = sinf(state->ball.angle_rad) * state->ball.speed;
+            if (angle_changed) {
+                vx = cosf(state->ball.angle_rad) * state->ball.speed;
+                vy = sinf(state->ball.angle_rad) * state->ball.speed;
+            }
             if (vy > 0.0f) {
                 state->brick_chain = 0;
                 float paddle_left = state->paddle_x;

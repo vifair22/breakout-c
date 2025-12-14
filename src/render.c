@@ -7,6 +7,11 @@
 #include <stdio.h>
 #include <string.h>
 
+static const SDL_Color kPlayColor = {22, 22, 32, 255};
+static const SDL_Color kPanelBg = {28, 28, 40, 255};
+static const SDL_Color kPanelLine = {70, 70, 90, 255};
+static const SDL_Color kPaddleColor = {160, 200, 255, 255};
+
 static void draw_particles(RenderState *state) {
     SDL_Color pc = {255, 235, 120, 255};
     Uint32 ticks = SDL_GetTicks();
@@ -88,8 +93,7 @@ static int render_thread(void *userdata) {
         SDL_SetRenderDrawColor(state->renderer, 16, 16, 26, 255);
         SDL_RenderClear(state->renderer);
 
-        SDL_Color play_color = {22, 22, 32, 255};
-        SDL_SetRenderDrawColor(state->renderer, play_color.r, play_color.g, play_color.b, play_color.a);
+        SDL_SetRenderDrawColor(state->renderer, kPlayColor.r, kPlayColor.g, kPlayColor.b, kPlayColor.a);
         draw_filled_rect(state->renderer, state->play_x, state->play_y, state->play_width, state->play_height);
 
         if (phase != GAME_MENU) {
@@ -104,14 +108,12 @@ static int render_thread(void *userdata) {
                 SDL_SetRenderDrawColor(state->renderer, c.r, c.g, c.b, c.a);
                 for (int col = 0; col < draw_grid->cols; ++col) {
                     if (!draw_grid->bricks[row][col]) continue;
-                    int x = state->play_x + col * draw_grid->cell_w + brick_inset;
-                    int y = draw_grid->top + row * draw_grid->cell_h + brick_inset;
-                    draw_filled_rect(state->renderer, x, y, brick_draw_w, brick_draw_h);
+                    SDL_Rect r = brick_rect(draw_grid, col, row, state->play_x);
+                    draw_filled_rect(state->renderer, r.x + brick_inset, r.y + brick_inset, brick_draw_w, brick_draw_h);
                 }
             }
 
-            SDL_Color paddle_color = {160, 200, 255, 255};
-            SDL_SetRenderDrawColor(state->renderer, paddle_color.r, paddle_color.g, paddle_color.b, paddle_color.a);
+            SDL_SetRenderDrawColor(state->renderer, kPaddleColor.r, kPaddleColor.g, kPaddleColor.b, kPaddleColor.a);
             draw_filled_rect(state->renderer, (int32_t)state->paddle_x, (int32_t)state->paddle_y, (int32_t)state->paddle_w, (int32_t)state->paddle_h);
 
             // Hide the ball once the game is over; draw for active/paused/congrats states.
@@ -124,10 +126,10 @@ static int render_thread(void *userdata) {
 
         int panel_x = state->play_x + state->play_width + state->play_margin;
         int panel_w = state->panel_width;
-        SDL_SetRenderDrawColor(state->renderer, 28, 28, 40, 255);
+        SDL_SetRenderDrawColor(state->renderer, kPanelBg.r, kPanelBg.g, kPanelBg.b, kPanelBg.a);
         draw_filled_rect(state->renderer, panel_x, 0, panel_w, state->window_height);
 
-        SDL_SetRenderDrawColor(state->renderer, 70, 70, 90, 255);
+        SDL_SetRenderDrawColor(state->renderer, kPanelLine.r, kPanelLine.g, kPanelLine.b, kPanelLine.a);
         SDL_RenderDrawLine(state->renderer, panel_x, 0, panel_x, state->window_height);
 
         if (phase == GAME_MENU) {
@@ -226,8 +228,9 @@ static int render_thread(void *userdata) {
                 if (perf_sample.mem_mb >= 0.0f) {
                     snprintf(mem_buf, sizeof(mem_buf), "Mem: %.1f MB", perf_sample.mem_mb);
                 }
-                int cap_hz = (target_frame_seconds > 0.0f) ? target_hz : 0;
-
+                int vsync_on_now = state->vsync_enabled ? 1 : 0;
+                bool manual_cap = (!vsync_on_now) && (state->target_frame_seconds > 0.0f);
+                int cap_hz = vsync_on_now ? target_hz : (manual_cap ? target_hz : 0);
                 if (cap_hz > 0) {
                     snprintf(target_buf, sizeof(target_buf), "Target: %d", cap_hz);
                 } else {
@@ -235,13 +238,16 @@ static int render_thread(void *userdata) {
                 }
 
                 char present_buf[32];
-                int vsync_on_now = state->vsync_enabled ? 1 : 0;
                 if (vsync_on_now && !state->vsync_supported) {
                     snprintf(present_buf, sizeof(present_buf), "VSync (locked)");
                 } else if (vsync_on_now) {
                     snprintf(present_buf, sizeof(present_buf), "VSync");
                 } else {
-                    snprintf(present_buf, sizeof(present_buf), "Cap ~%dHz", target_hz > 0 ? target_hz : 60);
+                    if (manual_cap && cap_hz > 0) {
+                        snprintf(present_buf, sizeof(present_buf), "Cap ~%dHz", cap_hz);
+                    } else {
+                        snprintf(present_buf, sizeof(present_buf), "Uncapped");
+                    }
                 }
                 snprintf(title_buffer, sizeof(title_buffer),
                          "%s | FPS: %.1f | Frame(avg): %.2f ms | %s | %s | %s | GPU: %s",
