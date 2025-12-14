@@ -212,6 +212,15 @@ int main(int argc, char *argv[]) {
         .brick_chain = 0,
         .remote_highscore_count = 0,
     };
+    render_state.state_mutex = SDL_CreateMutex();
+    if (!render_state.state_mutex) {
+        SDL_Log("Failed to create render state mutex: %s", SDL_GetError());
+        score_service_stop(score_service);
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
     render_state.initials_pos = 0;
     render_state.initials_input[0] = '?';
     render_state.initials_input[1] = '?';
@@ -226,6 +235,8 @@ int main(int argc, char *argv[]) {
     SDL_Thread *thread = start_render_thread(&render_state);
     if (!thread) {
         SDL_Log("Failed to create render thread: %s", SDL_GetError());
+        SDL_DestroyMutex(render_state.state_mutex);
+        score_service_stop(score_service);
         SDL_DestroyRenderer(renderer);
         SDL_DestroyWindow(window);
         SDL_Quit();
@@ -237,50 +248,44 @@ int main(int argc, char *argv[]) {
     while (running && SDL_AtomicGet(&render_state.running)) {
         if (SDL_WaitEventTimeout(&event, 1)) {
             do {
+                SDL_LockMutex(render_state.state_mutex);
                 GamePhase phase = (GamePhase)SDL_AtomicGet(&render_state.game_phase);
                 if (event.type == SDL_QUIT) {
                     running = false;
                     SDL_AtomicSet(&render_state.running, 0);
-    } else if (event.type == SDL_KEYDOWN) {
-        SDL_Keycode key = event.key.keysym.sym;
-        if (key == SDLK_ESCAPE) {
-            if (phase == GAME_PLAYING) {
-                SDL_AtomicSet(&render_state.game_phase, GAME_PAUSED);
-                SDL_AtomicSet(&render_state.move_left, 0);
-                SDL_AtomicSet(&render_state.move_right, 0);
-                SDL_AtomicSet(&render_state.pause_selection, 0);
-                continue;
-            } else if (phase == GAME_PAUSED) {
-                SDL_AtomicSet(&render_state.game_phase, GAME_PLAYING);
-                continue;
-            } else if (phase == GAME_OVER) {
-                SDL_AtomicSet(&render_state.game_phase, GAME_MENU);
-                SDL_AtomicSet(&render_state.move_left, 0);
-                SDL_AtomicSet(&render_state.move_right, 0);
-                SDL_AtomicSet(&render_state.menu_selection, 1);
-                render_state.pending_score = 0;
-                render_state.initials_pos = 0;
-                render_state.initials_input[0] = '?';
-                render_state.initials_input[1] = '?';
-                render_state.initials_input[2] = '?';
-                render_state.initials_input[3] = '\0';
-                continue;
-            } else if (phase == GAME_CONGRATS) {
-                continue;
-            } else {
-                running = false;
-                SDL_AtomicSet(&render_state.running, 0);
-            }
-        }
-                    if (key == SDLK_F3) {
+                } else if (event.type == SDL_KEYDOWN) {
+                    SDL_Keycode key = event.key.keysym.sym;
+                    if (key == SDLK_ESCAPE) {
+                        if (phase == GAME_PLAYING) {
+                            SDL_AtomicSet(&render_state.game_phase, GAME_PAUSED);
+                            SDL_AtomicSet(&render_state.move_left, 0);
+                            SDL_AtomicSet(&render_state.move_right, 0);
+                            SDL_AtomicSet(&render_state.pause_selection, 0);
+                        } else if (phase == GAME_PAUSED) {
+                            SDL_AtomicSet(&render_state.game_phase, GAME_PLAYING);
+                        } else if (phase == GAME_OVER) {
+                            SDL_AtomicSet(&render_state.game_phase, GAME_MENU);
+                            SDL_AtomicSet(&render_state.move_left, 0);
+                            SDL_AtomicSet(&render_state.move_right, 0);
+                            SDL_AtomicSet(&render_state.menu_selection, 1);
+                            render_state.pending_score = 0;
+                            render_state.initials_pos = 0;
+                            render_state.initials_input[0] = '?';
+                            render_state.initials_input[1] = '?';
+                            render_state.initials_input[2] = '?';
+                            render_state.initials_input[3] = '\\0';
+                        } else if (phase == GAME_CONGRATS) {
+                            // Do nothing; wait for level transition.
+                        } else {
+                            running = false;
+                            SDL_AtomicSet(&render_state.running, 0);
+                        }
+                    } else if (key == SDLK_F3) {
                         int current = SDL_AtomicGet(&render_state.show_overlay);
                         SDL_AtomicSet(&render_state.show_overlay, current ? 0 : 1);
-                    }
-                    if (key == SDLK_F7) {
+                    } else if (key == SDLK_F7) {
                         audio_play_sound("brick");
-                    }
-
-                    if (phase == GAME_MENU) {
+                    } else if (phase == GAME_MENU) {
                         int selection = SDL_AtomicGet(&render_state.menu_selection);
                         if (key == SDLK_UP) {
                             if (selection > 0) selection--;
@@ -304,19 +309,17 @@ int main(int argc, char *argv[]) {
                             selection = 1;
                             SDL_AtomicSet(&render_state.menu_selection, selection);
                             start_new_game(&render_state, starting_lives);
-                            continue;
                         }
                         SDL_AtomicSet(&render_state.menu_selection, selection);
-                } else if (phase == GAME_PLAYING) {
-                    if (key == SDLK_F6) {
-                        // Debug: skip to next level.
-                        game_reset_ball_on_paddle(&render_state);
-                        render_state.ball_respawn_timer = render_state.ball_respawn_delay;
+                    } else if (phase == GAME_PLAYING) {
+                        if (key == SDLK_F6) {
+                            // Debug: skip to next level.
+                            game_reset_ball_on_paddle(&render_state);
+                            render_state.ball_respawn_timer = render_state.ball_respawn_delay;
                             render_state.congrats_timer = 3.0f;
                             SDL_AtomicSet(&render_state.move_left, 0);
                             SDL_AtomicSet(&render_state.move_right, 0);
                             SDL_AtomicSet(&render_state.game_phase, GAME_CONGRATS);
-                            continue;
                         }
                         if (key == SDLK_a || key == SDLK_LEFT) {
                             SDL_AtomicSet(&render_state.move_left, 1);
@@ -385,11 +388,13 @@ int main(int argc, char *argv[]) {
                         }
                     }
                 }
+                SDL_UnlockMutex(render_state.state_mutex);
             } while (SDL_PollEvent(&event));
         }
     }
 
     SDL_WaitThread(thread, NULL);
+    SDL_DestroyMutex(render_state.state_mutex);
 
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

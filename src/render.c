@@ -62,10 +62,16 @@ static void draw_highscores_panel(RenderState *state, int panel_x, int start_y) 
 }
 
 static int render_thread(void *userdata) {
-    RenderState *state = (RenderState *)userdata;
+    RenderState *shared = (RenderState *)userdata;
 
-    const float target_frame_seconds = (state->target_frame_seconds > 0.0f)
-                                           ? state->target_frame_seconds
+    SDL_mutex *state_mutex = shared->state_mutex;
+    if (!state_mutex) {
+        SDL_Log("render_thread: missing state mutex");
+        return 1;
+    }
+
+    const float target_frame_seconds = (shared->target_frame_seconds > 0.0f)
+                                           ? shared->target_frame_seconds
                                            : (1.0f / 60.0f);
     const int target_hz = (target_frame_seconds > 0.0f) ? (int)lroundf(1.0f / target_frame_seconds) : 0;
 
@@ -80,21 +86,28 @@ static int render_thread(void *userdata) {
     PerfContext perf_ctx;
     perf_init(&perf_ctx, SDL_GetCPUCount());
 
-    SDL_SetRenderDrawBlendMode(state->renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawBlendMode(shared->renderer, SDL_BLENDMODE_BLEND);
 
-    while (SDL_AtomicGet(&state->running)) {
+    while (SDL_AtomicGet(&shared->running)) {
         Uint64 now_counter = SDL_GetPerformanceCounter();
         double dt = (double)(now_counter - last_counter) / (double)perf_freq;
         last_counter = now_counter;
 
-        game_tick(state, dt);
-        GamePhase phase = (GamePhase)SDL_AtomicGet(&state->game_phase);
+        SDL_LockMutex(state_mutex);
+        game_tick(shared, dt);
+        GamePhase phase = (GamePhase)SDL_AtomicGet(&shared->game_phase);
+        int show_overlay = SDL_AtomicGet(&shared->show_overlay);
 
-        if (state->scores) {
-            score_service_copy_display(state->scores,
-                                       state->highscores,
-                                       &state->remote_highscore_count);
+        if (shared->scores) {
+            score_service_copy_display(shared->scores,
+                                       shared->highscores,
+                                       &shared->remote_highscore_count);
         }
+
+        RenderState snapshot = *shared;
+        SDL_UnlockMutex(state_mutex);
+
+        RenderState *state = &snapshot;
 
         SDL_SetRenderDrawColor(state->renderer, 16, 16, 26, 255);
         SDL_RenderClear(state->renderer);
@@ -223,7 +236,7 @@ static int render_thread(void *userdata) {
             perf_sample.frame_ms = avg_frame_ms;
             perf_sample_cpu_mem(&perf_ctx, &perf_sample);
 
-            if (SDL_AtomicGet(&state->show_overlay)) {
+            if (show_overlay) {
                 char cpu_buf[16] = "cpu:?";
                 char mem_buf[24] = "mem:?";
                 char target_buf[24];
@@ -270,6 +283,7 @@ static int render_thread(void *userdata) {
                 SDL_SetWindowTitle(state->window, title_buffer);
             }
         }
+        SDL_UnlockMutex(state_mutex);
     }
 
     return 0;

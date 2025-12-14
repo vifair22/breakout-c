@@ -28,7 +28,7 @@ struct ScoreService {
     ScoreEvent queue[32];
     int head;
     int tail;
-    int running;
+    SDL_atomic_t running;
     int stopping;
     int sync_refs;
 
@@ -83,10 +83,10 @@ static bool enqueue_event(ScoreService *svc, const ScoreEvent *evt, bool wait) {
 
 static ScoreEvent *pop_event(ScoreService *svc, ScoreEvent *out_evt) {
     SDL_LockMutex(svc->queue_mutex);
-    while (svc->running && svc->head == svc->tail) {
+    while (SDL_AtomicGet(&svc->running) && svc->head == svc->tail) {
         SDL_CondWait(svc->queue_cond, svc->queue_mutex);
     }
-    if (!svc->running) {
+    if (!SDL_AtomicGet(&svc->running)) {
         SDL_UnlockMutex(svc->queue_mutex);
         return NULL;
     }
@@ -131,14 +131,14 @@ static int score_thread_main(void *userdata) {
     ScoreService *svc = (ScoreService *)userdata;
 
     ScoreEvent evt;
-    while (svc->running && pop_event(svc, &evt)) {
+    while (SDL_AtomicGet(&svc->running) && pop_event(svc, &evt)) {
         SDL_LockMutex(svc->data_mutex);
         if (evt.type == SCORE_EVT_INSERT_LOCAL) {
             handle_insert_local(svc, &evt);
         } else if (evt.type == SCORE_EVT_SET_REMOTE) {
             handle_set_remote(svc, &evt);
         } else if (evt.type == SCORE_EVT_SHUTDOWN) {
-            svc->running = 0;
+            SDL_AtomicSet(&svc->running, 0);
         }
         SDL_UnlockMutex(svc->data_mutex);
         signal_done(&evt);
@@ -166,7 +166,7 @@ bool score_service_start(ScoreService **out_service) {
     load_or_default(svc);
     SDL_UnlockMutex(svc->data_mutex);
 
-    svc->running = 1;
+    SDL_AtomicSet(&svc->running, 1);
     svc->stopping = 0;
     svc->sync_refs = 0;
     svc->thread = SDL_CreateThread(score_thread_main, "score_thread", svc);
@@ -186,9 +186,11 @@ void score_service_stop(ScoreService *svc) {
     svc->stopping = 1;
     SDL_UnlockMutex(svc->lifetime_mutex);
 
-    if (svc->thread && svc->running) {
-        ScoreEvent evt = {.type = SCORE_EVT_SHUTDOWN, .done = NULL};
-        enqueue_event(svc, &evt, true);
+    if (svc->thread) {
+        if (SDL_AtomicGet(&svc->running)) {
+            ScoreEvent evt = {.type = SCORE_EVT_SHUTDOWN, .done = NULL};
+            enqueue_event(svc, &evt, true);
+        }
         SDL_WaitThread(svc->thread, NULL);
     }
 
