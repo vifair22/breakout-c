@@ -7,26 +7,48 @@ Arcade-style breakout prototype in C + SDL2 with particles, multi-level bricks, 
 - [vcpkg](https://github.com/microsoft/vcpkg) installed locally
 - Dependencies are declared in `vcpkg.json` (SDL2, libcurl) and pulled automatically when you use the vcpkg toolchain
 
-## Build (manifest mode)
-Option 1 - preset (uses `VCPKG_ROOT`):
-```powershell
-setx VCPKG_ROOT "C:\Users\vifair\vcpkg"   # one-time, then open a new shell
-cmake --preset default                    # configure -> build/
-cmake --build --preset default            # builds Debug by default
-```
+## Build (Windows manifest mode)
+- Option 1 - preset (uses `VCPKG_ROOT`):
+  ```powershell
+  setx VCPKG_ROOT "C:\Users\vifair\vcpkg"   # one-time, then open a new shell
+  cmake --preset default                    # configure -> build/
+  cmake --build --preset default            # builds Debug by default
+  ```
+- Option 2 - manual toolchain path:
+  ```powershell
+  $toolchain = "C:/Users/vifair/vcpkg/scripts/buildsystems/vcpkg.cmake"
+  cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=$toolchain
+  cmake --build build --config Debug
+  ```
+  If you use a single-config generator like Ninja, drop `--config Debug` and run `./build/break-out.exe`. With MSVC multi-config, the binary lands in `build/Debug/break-out.exe`.
 
-Option 2 - manual toolchain path:
-```powershell
-$toolchain = "C:/Users/vifair/vcpkg/scripts/buildsystems/vcpkg.cmake"
-cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=$toolchain
-cmake --build build --config Debug
-```
-If you use a single-config generator like Ninja, drop `--config Debug` and run `./build/break-out.exe`. With MSVC multi-config, the binary lands in `build/Debug/break-out.exe`.
+## Build (Linux)
+- Install deps (Debian/Ubuntu example):
+  ```bash
+  sudo apt-get install build-essential cmake ninja-build libsdl2-dev libcurl4-openssl-dev
+  ```
+- Configure + build:
+  ```bash
+  ./build_unix.sh                # uses Ninja if available; defaults to Release
+  CONFIG=Debug ./build_unix.sh   # override build type
+  ```
+  To build with vcpkg instead of system SDL2/libcurl, set `VCPKG_ROOT` before running the script.
+
+## Build (macOS)
+- Install deps (Homebrew example):
+  ```bash
+  brew install cmake ninja sdl2
+  ```
+- Configure + build (same script works on macOS):
+  ```bash
+  ./build_unix.sh
+  CONFIG=Debug ./build_unix.sh
+  ```
+  For vcpkg on macOS, install vcpkg, set `VCPKG_ROOT`, then run the script.
 
 ## Run
-```powershell
-./build/Debug/break-out.exe    # or ./build/break-out.exe with single-config generators
-```
+- Windows (MSVC multi-config): `./build/Debug/break-out.exe`
+- Windows/Linux (single-config/Ninja): `./build/break-out.exe` or `./build-unix/break-out`
 
 ## Gameplay and controls
 - Menu: Up/Down to change selection, Left/Right to adjust difficulty, Enter/Space to start.
