@@ -21,6 +21,7 @@ add_executable(break-out
     src/draw.c
     src/perf.c
     src/highscores.c
+    src/banned_words.c
     src/game.c
     src/ui.c
     src/audio.c

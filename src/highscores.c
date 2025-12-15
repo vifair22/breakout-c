@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <SDL.h>
+#include "banned_words.h"
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -52,6 +53,8 @@ typedef struct HighScoreFileHeaderV3 {
     char install_id[HIGH_SCORE_INSTALL_ID_MAX];
 } HighScoreFileHeaderV3;
 
+static const char kInitialsPlaceholder[4] = {'?', '?', '?', '\0'};
+
 static const char *high_score_path(void) {
     static char path[1024];
     static bool initialized = false;
@@ -75,6 +78,13 @@ static const char *high_score_path(void) {
 
     initialized = true;
     return path;
+}
+
+static void sanitize_initials_if_banned(char initials[4]) {
+    if (!initials) return;
+    if (banned_words_is_banned(initials)) {
+        memcpy(initials, kInitialsPlaceholder, sizeof(kInitialsPlaceholder));
+    }
 }
 
 static bool fill_random_bytes(uint8_t *out, size_t len) {
@@ -272,9 +282,22 @@ bool highscores_save_all(const HighScore *local_scores,
     uint32_t total = header.local_count + header.remote_count;
     if (total > HIGH_SCORE_STORAGE_COUNT) total = HIGH_SCORE_STORAGE_COUNT;
 
+    HighScore local_copy[HIGH_SCORE_LOCAL_COUNT];
+    const HighScore *local_src = local_scores;
+    if (local_scores) {
+        memcpy(local_copy, local_scores, sizeof(local_copy));
+        for (uint32_t i = 0; i < header.local_count; ++i) {
+            sanitize_initials_if_banned(local_copy[i].initials);
+        }
+        local_src = local_copy;
+    } else {
+        memset(local_copy, 0, sizeof(local_copy));
+        local_src = local_copy;
+    }
+
     HighScoreDisk entries[HIGH_SCORE_STORAGE_COUNT];
     memset(entries, 0, sizeof(entries));
-    convert_to_disk(local_scores, header.local_count, entries);
+    convert_to_disk(local_src, header.local_count, entries);
     if (header.remote_count > 0 && remote_scores) {
         convert_to_disk(remote_scores, header.remote_count, entries + header.local_count);
     }
@@ -569,6 +592,8 @@ void highscores_insert(HighScore *scores, int score, char difficulty, const char
     entry.score = score;
     entry.difficulty = difficulty;
     entry.origin = HIGH_SCORE_ORIGIN_LOCAL;
+
+    sanitize_initials_if_banned(entry.initials);
 
     if (highscores_contains(scores, HIGH_SCORE_COUNT, &entry)) {
         return; // already have this exact score/initials/difficulty triplet
