@@ -3,6 +3,7 @@
 #include <SDL.h>
 #include "highscores.h"
 #include <stdbool.h>
+#include <stddef.h>
 
 typedef struct ScoreService ScoreService;
 
@@ -20,6 +21,7 @@ bool score_service_copy_display(ScoreService *service,
 bool score_service_copy_local(ScoreService *service,
                               HighScore *out_local,
                               int *out_count);
+bool score_service_get_install_id(ScoreService *service, char *out_install_id, size_t out_len);
 
 // Acquire/release a transient reference used by async workers (e.g., sync threads).
 // If acquire returns false, the service is stopping and the caller should abort.

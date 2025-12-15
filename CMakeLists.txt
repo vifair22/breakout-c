@@ -63,5 +63,5 @@ if (UNIX AND NOT APPLE)
 endif()
 
 if (WIN32)
-    target_link_libraries(break-out PRIVATE psapi)
+    target_link_libraries(break-out PRIVATE psapi bcrypt)
 endif()

@@ -1,9 +1,23 @@
 #include "highscores.h"
+#include <ctype.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <SDL.h>
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <bcrypt.h>
+#pragma comment(lib, "bcrypt")
+#elif defined(__APPLE__)
+#include <stdlib.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/random.h>
+#endif
 
 typedef struct HighScoreDisk {
     char initials[4];
@@ -27,8 +41,16 @@ typedef struct HighScoreFileHeaderV2 {
 } HighScoreFileHeaderV2;
 
 static const uint32_t HIGH_SCORE_MAGIC = 0x48534352; // "HSCR"
-static const uint32_t HIGH_SCORE_VERSION = 2;
+static const uint32_t HIGH_SCORE_VERSION = 3;
 static const char *HIGH_SCORE_FILENAME = "highscores.dat";
+
+typedef struct HighScoreFileHeaderV3 {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t local_count;
+    uint32_t remote_count;
+    char install_id[HIGH_SCORE_INSTALL_ID_MAX];
+} HighScoreFileHeaderV3;
 
 static const char *high_score_path(void) {
     static char path[1024];
@@ -55,6 +77,94 @@ static const char *high_score_path(void) {
     return path;
 }
 
+static bool fill_random_bytes(uint8_t *out, size_t len) {
+    if (!out || len == 0) return false;
+#if defined(_WIN32)
+    NTSTATUS status = BCryptGenRandom(NULL, out, (ULONG)len, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    return status == 0;
+#elif defined(__APPLE__)
+    arc4random_buf(out, len);
+    return true;
+#else
+    ssize_t got = getrandom(out, len, 0);
+    if (got == (ssize_t)len) return true;
+    int fd = open("/dev/urandom", O_RDONLY);
+    if (fd < 0) return false;
+    size_t total = 0;
+    while (total < len) {
+        ssize_t n = read(fd, out + total, len - total);
+        if (n <= 0) break;
+        total += (size_t)n;
+    }
+    close(fd);
+    return total == len;
+#endif
+}
+
+static const char *kBase64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+static size_t base64url_encode(const uint8_t *data, size_t len, char *out, size_t out_size) {
+    if (!data || !out || out_size == 0) return 0;
+    size_t encoded_len = ((len + 2) / 3) * 4;
+    if (encoded_len + 1 > out_size) return 0;
+
+    size_t out_idx = 0;
+    for (size_t i = 0; i < len; i += 3) {
+        uint32_t octet_a = data[i];
+        uint32_t octet_b = (i + 1 < len) ? data[i + 1] : 0;
+        uint32_t octet_c = (i + 2 < len) ? data[i + 2] : 0;
+
+        uint32_t triple = (octet_a << 16) | (octet_b << 8) | octet_c;
+
+        out[out_idx++] = kBase64Alphabet[(triple >> 18) & 0x3F];
+        out[out_idx++] = kBase64Alphabet[(triple >> 12) & 0x3F];
+        out[out_idx++] = (i + 1 < len) ? kBase64Alphabet[(triple >> 6) & 0x3F] : '=';
+        out[out_idx++] = (i + 2 < len) ? kBase64Alphabet[triple & 0x3F] : '=';
+    }
+
+    // Convert to URL-safe and strip padding.
+    size_t final_len = out_idx;
+    for (size_t i = 0; i < out_idx; ++i) {
+        if (out[i] == '+') out[i] = '-';
+        else if (out[i] == '/') out[i] = '_';
+    }
+    while (final_len > 0 && out[final_len - 1] == '=') {
+        final_len--;
+    }
+    out[final_len] = '\0';
+    return final_len;
+}
+
+static size_t copy_install_id(const char *src, char *dst, size_t dst_size) {
+    if (!dst || dst_size == 0) return 0;
+    dst[0] = '\0';
+    if (!src) return 0;
+    size_t len = strlen(src);
+    if (len >= dst_size) len = dst_size - 1;
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+    return len;
+}
+
+bool highscores_install_id_valid(const char *id) {
+    if (!id) return false;
+    size_t len = strlen(id);
+    if (len < 4 || len > HIGH_SCORE_INSTALL_ID_MAX) return false;
+    for (size_t i = 0; i < len; ++i) {
+        char c = id[i];
+        if (isalnum((unsigned char)c) || c == ':' || c == '_' || c == '-') continue;
+        return false;
+    }
+    return true;
+}
+
+bool highscores_generate_install_id(char *out, size_t out_size) {
+    if (!out || out_size == 0) return false;
+    uint8_t bytes[16];
+    if (!fill_random_bytes(bytes, sizeof(bytes))) return false;
+    size_t written = base64url_encode(bytes, sizeof(bytes), out, out_size);
+    return written > 0 && written < out_size;
+}
 static char normalize_origin(char origin) {
     if (origin == HIGH_SCORE_ORIGIN_REMOTE || origin == 'r') return HIGH_SCORE_ORIGIN_REMOTE;
     return HIGH_SCORE_ORIGIN_LOCAL;
@@ -78,6 +188,15 @@ static uint32_t checksum_high_scores_v1(const HighScoreFileHeaderV1 *header, con
 }
 
 static uint32_t checksum_high_scores_v2(const HighScoreFileHeaderV2 *header, const HighScoreDisk *entries) {
+    uint32_t hash = 2166136261u;
+    hash = fnv1a32_extend(hash, (const uint8_t *)header, sizeof(*header));
+    uint32_t total = header->local_count + header->remote_count;
+    if (total > HIGH_SCORE_STORAGE_COUNT) total = HIGH_SCORE_STORAGE_COUNT;
+    hash = fnv1a32_extend(hash, (const uint8_t *)entries, sizeof(HighScoreDisk) * total);
+    return hash;
+}
+
+static uint32_t checksum_high_scores_v3(const HighScoreFileHeaderV3 *header, const HighScoreDisk *entries) {
     uint32_t hash = 2166136261u;
     hash = fnv1a32_extend(hash, (const uint8_t *)header, sizeof(*header));
     uint32_t total = header->local_count + header->remote_count;
@@ -127,23 +246,28 @@ void highscores_set_defaults(HighScore *scores, const char *default_initials) {
     }
 }
 
-bool highscores_save(const HighScore *scores) {
-    return highscores_save_all(scores, NULL, 0);
+bool highscores_save(const HighScore *scores, const char *install_id) {
+    return highscores_save_all(scores, NULL, 0, install_id);
 }
 
 bool highscores_save_all(const HighScore *local_scores,
                          const HighScore *remote_scores,
-                         int remote_count) {
+                         int remote_count,
+                         const char *install_id) {
     int remote_clamped = remote_count;
     if (!remote_scores || remote_clamped < 0) remote_clamped = 0;
     if (remote_clamped > HIGH_SCORE_REMOTE_COUNT) remote_clamped = HIGH_SCORE_REMOTE_COUNT;
 
-    HighScoreFileHeaderV2 header = {
+    HighScoreFileHeaderV3 header = {
         .magic = HIGH_SCORE_MAGIC,
         .version = HIGH_SCORE_VERSION,
         .local_count = HIGH_SCORE_LOCAL_COUNT,
         .remote_count = (uint32_t)remote_clamped,
     };
+    memset(header.install_id, 0, sizeof(header.install_id));
+    if (install_id) {
+        copy_install_id(install_id, header.install_id, sizeof(header.install_id));
+    }
 
     uint32_t total = header.local_count + header.remote_count;
     if (total > HIGH_SCORE_STORAGE_COUNT) total = HIGH_SCORE_STORAGE_COUNT;
@@ -155,7 +279,7 @@ bool highscores_save_all(const HighScore *local_scores,
         convert_to_disk(remote_scores, header.remote_count, entries + header.local_count);
     }
 
-    uint32_t checksum = checksum_high_scores_v2(&header, entries);
+    uint32_t checksum = checksum_high_scores_v3(&header, entries);
 
     const char *path = high_score_path();
     FILE *f = fopen(path, "wb");
@@ -173,15 +297,17 @@ bool highscores_save_all(const HighScore *local_scores,
     return ok;
 }
 
-bool highscores_load(HighScore *scores) {
+bool highscores_load(HighScore *scores, char *out_install_id, size_t install_id_len) {
     HighScore remote_dummy[HIGH_SCORE_REMOTE_COUNT];
     int remote_dummy_count = 0;
-    return highscores_load_all(scores, remote_dummy, &remote_dummy_count);
+    return highscores_load_all(scores, remote_dummy, &remote_dummy_count, out_install_id, install_id_len);
 }
 
 bool highscores_load_all(HighScore *local_scores,
                          HighScore *remote_scores,
-                         int *out_remote_count) {
+                         int *out_remote_count,
+                         char *out_install_id,
+                         size_t install_id_len) {
     if (out_remote_count) *out_remote_count = 0;
     const char *path = high_score_path();
     FILE *f = fopen(path, "rb");
@@ -224,6 +350,48 @@ bool highscores_load_all(HighScore *local_scores,
         if (remote_scores && out_remote_count) {
             *out_remote_count = 0;
         }
+        if (out_install_id && install_id_len > 0) {
+            out_install_id[0] = '\0';
+        }
+        return true;
+    }
+
+    if (version == 2) {
+        HighScoreFileHeaderV2 header_v2 = {0};
+        header_v2.magic = magic;
+        header_v2.version = version;
+        if (fread(&header_v2.local_count, sizeof(header_v2.local_count), 1, f) != 1) ok = false;
+        if (ok && fread(&header_v2.remote_count, sizeof(header_v2.remote_count), 1, f) != 1) ok = false;
+        if (ok && header_v2.local_count != HIGH_SCORE_LOCAL_COUNT) ok = false;
+        if (ok && header_v2.remote_count > HIGH_SCORE_REMOTE_COUNT) ok = false;
+
+        uint32_t total = header_v2.local_count + header_v2.remote_count;
+        if (total > HIGH_SCORE_STORAGE_COUNT) ok = false;
+
+        HighScoreDisk entries[HIGH_SCORE_STORAGE_COUNT];
+        uint32_t file_checksum = 0;
+        if (ok && fread(entries, sizeof(entries[0]), total, f) != total) ok = false;
+        if (ok && fread(&file_checksum, sizeof(file_checksum), 1, f) != 1) ok = false;
+
+        fclose(f);
+        if (!ok) return false;
+
+        uint32_t calc_checksum = checksum_high_scores_v2(&header_v2, entries);
+        if (calc_checksum != file_checksum) return false;
+
+        if (local_scores) {
+            convert_from_disk(entries, local_scores, header_v2.local_count, HIGH_SCORE_LOCAL_COUNT);
+        }
+        if (remote_scores && out_remote_count) {
+            convert_from_disk(entries + header_v2.local_count,
+                              remote_scores,
+                              header_v2.remote_count,
+                              HIGH_SCORE_REMOTE_COUNT);
+            *out_remote_count = (int)header_v2.remote_count;
+        }
+        if (out_install_id && install_id_len > 0) {
+            out_install_id[0] = '\0';
+        }
         return true;
     }
 
@@ -232,15 +400,16 @@ bool highscores_load_all(HighScore *local_scores,
         return false;
     }
 
-    HighScoreFileHeaderV2 header_v2 = {0};
-    header_v2.magic = magic;
-    header_v2.version = version;
-    if (fread(&header_v2.local_count, sizeof(header_v2.local_count), 1, f) != 1) ok = false;
-    if (ok && fread(&header_v2.remote_count, sizeof(header_v2.remote_count), 1, f) != 1) ok = false;
-    if (ok && header_v2.local_count != HIGH_SCORE_LOCAL_COUNT) ok = false;
-    if (ok && header_v2.remote_count > HIGH_SCORE_REMOTE_COUNT) ok = false;
+    HighScoreFileHeaderV3 header_v3 = {0};
+    header_v3.magic = magic;
+    header_v3.version = version;
+    if (fread(&header_v3.local_count, sizeof(header_v3.local_count), 1, f) != 1) ok = false;
+    if (ok && fread(&header_v3.remote_count, sizeof(header_v3.remote_count), 1, f) != 1) ok = false;
+    if (ok && fread(&header_v3.install_id, sizeof(header_v3.install_id), 1, f) != 1) ok = false;
+    if (ok && header_v3.local_count != HIGH_SCORE_LOCAL_COUNT) ok = false;
+    if (ok && header_v3.remote_count > HIGH_SCORE_REMOTE_COUNT) ok = false;
 
-    uint32_t total = header_v2.local_count + header_v2.remote_count;
+    uint32_t total = header_v3.local_count + header_v3.remote_count;
     if (total > HIGH_SCORE_STORAGE_COUNT) ok = false;
 
     HighScoreDisk entries[HIGH_SCORE_STORAGE_COUNT];
@@ -251,18 +420,23 @@ bool highscores_load_all(HighScore *local_scores,
     fclose(f);
     if (!ok) return false;
 
-    uint32_t calc_checksum = checksum_high_scores_v2(&header_v2, entries);
+    uint32_t calc_checksum = checksum_high_scores_v3(&header_v3, entries);
     if (calc_checksum != file_checksum) return false;
 
+    header_v3.install_id[sizeof(header_v3.install_id) - 1] = '\0';
+
     if (local_scores) {
-        convert_from_disk(entries, local_scores, header_v2.local_count, HIGH_SCORE_LOCAL_COUNT);
+        convert_from_disk(entries, local_scores, header_v3.local_count, HIGH_SCORE_LOCAL_COUNT);
     }
     if (remote_scores && out_remote_count) {
-        convert_from_disk(entries + header_v2.local_count,
+        convert_from_disk(entries + header_v3.local_count,
                           remote_scores,
-                          header_v2.remote_count,
+                          header_v3.remote_count,
                           HIGH_SCORE_REMOTE_COUNT);
-        *out_remote_count = (int)header_v2.remote_count;
+        *out_remote_count = (int)header_v3.remote_count;
+    }
+    if (out_install_id && install_id_len > 0) {
+        copy_install_id(header_v3.install_id, out_install_id, install_id_len);
     }
 
     return true;

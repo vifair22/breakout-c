@@ -36,6 +36,7 @@ struct ScoreService {
     HighScore remote[HIGH_SCORE_REMOTE_COUNT];
     HighScore display[HIGH_SCORE_COUNT];
     int remote_count;
+    char install_id[HIGH_SCORE_INSTALL_ID_MAX + 1];
 };
 
 static void build_display(ScoreService *svc) {
@@ -49,7 +50,19 @@ static void load_or_default(ScoreService *svc) {
     highscores_set_defaults(svc->local, "---");
     highscores_set_defaults(svc->remote, "---");
     svc->remote_count = 0;
-    highscores_load_all(svc->local, svc->remote, &svc->remote_count);
+    svc->install_id[0] = '\0';
+    highscores_load_all(svc->local,
+                        svc->remote,
+                        &svc->remote_count,
+                        svc->install_id,
+                        sizeof(svc->install_id));
+    if (!highscores_install_id_valid(svc->install_id)) {
+        if (highscores_generate_install_id(svc->install_id, sizeof(svc->install_id))) {
+            highscores_save_all(svc->local, svc->remote, svc->remote_count, svc->install_id);
+        } else {
+            svc->install_id[0] = '\0';
+        }
+    }
     build_display(svc);
 }
 
@@ -112,7 +125,7 @@ static void signal_done(const ScoreEvent *evt) {
 static void handle_insert_local(ScoreService *svc, const ScoreEvent *evt) {
     highscores_insert(svc->local, evt->score, evt->difficulty, evt->initials);
     build_display(svc);
-    highscores_save_all(svc->local, svc->remote, svc->remote_count);
+    highscores_save_all(svc->local, svc->remote, svc->remote_count, svc->install_id);
 }
 
 static void handle_set_remote(ScoreService *svc, const ScoreEvent *evt) {
@@ -140,7 +153,7 @@ static void handle_set_remote(ScoreService *svc, const ScoreEvent *evt) {
         svc->remote[i].initials[3] = '\0';
     }
     build_display(svc);
-    highscores_save_all(svc->local, svc->remote, svc->remote_count);
+    highscores_save_all(svc->local, svc->remote, svc->remote_count, svc->install_id);
 }
 
 static int score_thread_main(void *userdata) {
@@ -246,6 +259,21 @@ bool score_service_copy_local(ScoreService *svc, HighScore *out_local, int *out_
     if (out_count) *out_count = HIGH_SCORE_LOCAL_COUNT;
     SDL_UnlockMutex(svc->data_mutex);
     return true;
+}
+
+bool score_service_get_install_id(ScoreService *svc, char *out_install_id, size_t out_len) {
+    if (!svc || !out_install_id || out_len == 0) return false;
+    SDL_LockMutex(svc->data_mutex);
+    bool ok = false;
+    if (svc->install_id[0] != '\0') {
+        strncpy(out_install_id, svc->install_id, out_len - 1);
+        out_install_id[out_len - 1] = '\0';
+        ok = true;
+    } else {
+        out_install_id[0] = '\0';
+    }
+    SDL_UnlockMutex(svc->data_mutex);
+    return ok;
 }
 
 bool score_service_sync_acquire(ScoreService *svc) {
