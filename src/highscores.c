@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <SDL.h>
 
 typedef struct HighScoreDisk {
     char initials[4];
@@ -27,7 +28,32 @@ typedef struct HighScoreFileHeaderV2 {
 
 static const uint32_t HIGH_SCORE_MAGIC = 0x48534352; // "HSCR"
 static const uint32_t HIGH_SCORE_VERSION = 2;
-static const char *HIGH_SCORE_PATH = "highscores.dat";
+static const char *HIGH_SCORE_FILENAME = "highscores.dat";
+
+static const char *high_score_path(void) {
+    static char path[1024];
+    static bool initialized = false;
+    if (initialized) return path;
+
+    // Default to the working directory if SDL can't give us a per-user path.
+    const char *fallback = HIGH_SCORE_FILENAME;
+    strncpy(path, fallback, sizeof(path) - 1);
+    path[sizeof(path) - 1] = '\0';
+
+    char *pref_path = SDL_GetPrefPath("XxI0NICxX", "break-out");
+    if (pref_path) {
+        size_t base_len = strlen(pref_path);
+        size_t file_len = strlen(HIGH_SCORE_FILENAME);
+        if (base_len + file_len + 1 < sizeof(path)) {
+            memcpy(path, pref_path, base_len);
+            memcpy(path + base_len, HIGH_SCORE_FILENAME, file_len + 1);
+        }
+        SDL_free(pref_path);
+    }
+
+    initialized = true;
+    return path;
+}
 
 static char normalize_origin(char origin) {
     if (origin == HIGH_SCORE_ORIGIN_REMOTE || origin == 'r') return HIGH_SCORE_ORIGIN_REMOTE;
@@ -131,7 +157,8 @@ bool highscores_save_all(const HighScore *local_scores,
 
     uint32_t checksum = checksum_high_scores_v2(&header, entries);
 
-    FILE *f = fopen(HIGH_SCORE_PATH, "wb");
+    const char *path = high_score_path();
+    FILE *f = fopen(path, "wb");
     if (!f) return false;
 
     bool ok = true;
@@ -141,7 +168,7 @@ bool highscores_save_all(const HighScore *local_scores,
     if (fflush(f) != 0) ok = false;
     fclose(f);
     if (!ok) {
-        remove(HIGH_SCORE_PATH);
+        remove(path);
     }
     return ok;
 }
@@ -156,7 +183,8 @@ bool highscores_load_all(HighScore *local_scores,
                          HighScore *remote_scores,
                          int *out_remote_count) {
     if (out_remote_count) *out_remote_count = 0;
-    FILE *f = fopen(HIGH_SCORE_PATH, "rb");
+    const char *path = high_score_path();
+    FILE *f = fopen(path, "rb");
     if (!f) return false;
 
     uint32_t magic = 0;

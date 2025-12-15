@@ -67,5 +67,5 @@ Arcade-style breakout prototype in C + SDL2 with particles, multi-level bricks, 
 - Extras: `F3` toggles a perf overlay in the title bar, `F6` skips to the next level (debug), `F7` plays a test sound.
 
 ## High scores and sync
-- Local scores persist to `highscores.dat` next to the executable. The panel shows a merged list of local + remote entries (top 15).
+- Local scores persist to `highscores.dat` in your per-user data folder (SDL's pref path): `%APPDATA%\XxI0NICxX\break-out\` on Windows, `~/Library/Application Support/XxI0NICxX/break-out/` on macOS, and `$XDG_DATA_HOME/XxI0NICxX/break-out/` or `~/.local/share/break-out/break-out/` on Linux. The panel shows a merged list of local + remote entries (top 15).
 - Remote sync is optional: the game tries to GET/POST `http://localhost:3000/scores` using libcurl. The service is not included; it expects JSON like `[{"initial":"ABC","difficulty":"M","score":12345}]` for both GET responses and POST bodies. Timeouts are short and failures are non-fatal.

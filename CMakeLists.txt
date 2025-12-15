@@ -35,6 +35,27 @@ endif()
 target_compile_definitions(break-out PRIVATE $<$<CONFIG:Debug>:DEBUG>)
 target_link_libraries(break-out PRIVATE SDL2::SDL2 SDL2::SDL2main CURL::libcurl)
 
+if (WIN32)
+    # Keep console in Debug, hide it for other configs.
+    target_link_options(break-out PRIVATE
+        $<$<CONFIG:Debug>:/SUBSYSTEM:CONSOLE>
+        $<$<NOT:$<CONFIG:Debug>>:/SUBSYSTEM:WINDOWS>
+    )
+endif()
+
+if (APPLE)
+    # Build a bundle in non-Debug configs to avoid launching a terminal and embed the app icon.
+    set_target_properties(break-out PROPERTIES
+        MACOSX_BUNDLE $<$<NOT:$<CONFIG:Debug>>:ON>
+        MACOSX_BUNDLE_ICON_FILE $<$<NOT:$<CONFIG:Debug>>:break-out.icns>
+    )
+    target_sources(break-out PRIVATE
+        $<$<NOT:$<CONFIG:Debug>>:${CMAKE_SOURCE_DIR}/assets/macos/break-out.icns>
+    )
+    set_source_files_properties(${CMAKE_SOURCE_DIR}/assets/macos/break-out.icns
+        PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
+endif()
+
 # Link libm explicitly on Linux to satisfy lroundf and similar symbols; other
 # platforms already get these from their C runtime.
 if (UNIX AND NOT APPLE)
