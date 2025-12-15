@@ -40,7 +40,7 @@ static void draw_particles(RenderState *state) {
 }
 
 static void draw_highscores_panel(RenderState *state, int panel_x, int start_y) {
-    SDL_Color hs_color = kPalette.gray;
+    SDL_Color hs_color = kPalette.white;
     int hs_y = start_y;
     draw_text(state->renderer, panel_x + 32, hs_y, 3, hs_color, "HIGH SCORES");
     hs_y += 34;
@@ -91,8 +91,8 @@ void render_draw(RenderState *state) {
         SDL_SetRenderDrawColor(state->renderer, paddle_color.r, paddle_color.g, paddle_color.b, paddle_color.a);
         draw_filled_rect(state->renderer, (int32_t)state->paddle_x, (int32_t)state->paddle_y, (int32_t)state->paddle_w, (int32_t)state->paddle_h);
 
-        // Hide the ball once the game is over; draw for active/paused/congrats states.
-        if (phase != GAME_OVER) {
+        // Hide the ball once the game is over; draw for active/paused.
+        if (phase != GAME_OVER && phase != GAME_CONGRATS) {
             SDL_SetRenderDrawColor(state->renderer, state->ball.color.r, state->ball.color.g, state->ball.color.b, state->ball.color.a);
             draw_filled_circle(state->renderer, (int32_t)state->ball.x, (int32_t)state->ball.y, (int32_t)state->ball.radius);
         }

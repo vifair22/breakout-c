@@ -28,6 +28,10 @@ add_executable(break-out
     src/palette.c
 )
 
+if (WIN32)
+    target_sources(break-out PRIVATE resources/break-out.rc)
+endif()
+
 target_compile_definitions(break-out PRIVATE $<$<CONFIG:Debug>:DEBUG>)
 target_link_libraries(break-out PRIVATE SDL2::SDL2 SDL2::SDL2main CURL::libcurl)
 

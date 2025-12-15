@@ -55,6 +55,11 @@ Arcade-style breakout prototype in C + SDL2 with particles, multi-level bricks, 
 - Windows (MSVC multi-config): `./build/Debug/break-out.exe`
 - Windows/Linux (single-config/Ninja): `./build/break-out.exe` or `./build-unix/break-out`
 
+## Icons
+- Windows: build pulls `resources/break-out.rc` which embeds `assets/windows/break-out.ico` into the executable.
+- macOS: include `assets/macos/break-out.icns` as the bundle icon (`CFBundleIconFile` in `Info.plist` or via your macOS packaging tool).
+- Linux: reference `assets/linux/break-out.png` (256×256+) in desktop entries or installers so the launcher shows the logo.
+
 ## Gameplay and controls
 - Menu: Up/Down to change selection, Left/Right to adjust difficulty, Enter/Space to start.
 - In-game: move the paddle with `A`/Left and `D`/Right; `Esc` pauses/resumes (or returns to menu from pause/after game over).

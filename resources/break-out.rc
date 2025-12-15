@@ -1,0 +1,2 @@
+// Path is relative to the CMake build directory (../assets from build/)
+1 ICON "../assets/windows/break-out.ico"
