@@ -9,6 +9,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 find_package(SDL2 CONFIG REQUIRED)
 
 if (WIN32)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     find_package(CURL CONFIG REQUIRED)
 else()
     find_package(CURL REQUIRED)
@@ -33,7 +34,7 @@ if (WIN32)
 endif()
 
 target_compile_definitions(break-out PRIVATE $<$<CONFIG:Debug>:DEBUG>)
-target_link_libraries(break-out PRIVATE SDL2::SDL2 SDL2::SDL2main CURL::libcurl)
+target_link_libraries(break-out PRIVATE SDL2::SDL2-static SDL2::SDL2main CURL::libcurl)
 
 if (WIN32)
     # Keep console in Debug, hide it for other configs.
